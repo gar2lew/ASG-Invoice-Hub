@@ -77,8 +77,7 @@ test.describe('Wage Detail Persistence', () => {
     await expect(restoredWageRow).toBeVisible({ timeout: 5000 });
 
     // The period is rebuilt from the saved worked days: Mon 24/08 to Sat 29/08.
-    await expect(page.locator('#period_from_display')).toHaveValue('24/08/2026');
-    await expect(page.locator('#period_to_display')).toHaveValue('29/08/2026');
+    await expect(page.locator('#period-range-trigger')).toContainText('24/08/2026 – 29/08/2026');
     await expect(page.locator('#calc-days-standard .weekday[data-date="2026-08-25"] .day-btn-active')).toHaveAttribute('data-state', 'off');
 
     const restoredPrimaryDesc = await restoredWageRow.locator('input[name="item_description"]').inputValue();

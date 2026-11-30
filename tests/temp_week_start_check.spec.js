@@ -8,17 +8,15 @@ test.describe('Week start field check', () => {
     console.log('URL after goto:', page.url());
     const formCount = await page.locator('form#invoice-form').count();
     console.log('Invoice form count:', formCount);
-    const weekStartCount = await page.locator('#period_from').count();
+    const weekStartCount = await page.locator('#period-range-trigger').count();
     console.log('Week start count:', weekStartCount);
     if (weekStartCount > 0) {
-      const weekStartVisible = await page.locator('#period_from').isVisible();
+      const weekStartVisible = await page.locator('#period-range-trigger').isVisible();
       console.log('Week start visible:', weekStartVisible);
-      const weekStartEnabled = await page.locator('#period_from').isEnabled();
+      const weekStartEnabled = await page.locator('#period-range-trigger').isEnabled();
       console.log('Week start enabled:', weekStartEnabled);
-      await page.locator('#period_from').fill('2026-08-24');
-      console.log('Filled period_from');
-      const weekStartValue = await page.locator('#period_from').inputValue();
-      console.log('Week start value:', weekStartValue);
+      await page.locator('#period-range-trigger').click();
+      console.log('Opened work-period calendar');
     } else {
       console.log('Week start field not found');
     }

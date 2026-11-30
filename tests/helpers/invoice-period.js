@@ -5,12 +5,29 @@
 const { expect } = require('@playwright/test');
 
 async function setPeriod(page, fromIso, toIso) {
-  const from = page.locator('#period_from');
-  const to = page.locator('#period_to');
-  await from.fill(fromIso);
-  await from.dispatchEvent('change');
-  await to.fill(toIso);
-  await to.dispatchEvent('change');
+  const calendar = page.locator('#period-calendar');
+  const firstMonth = new Date(`${fromIso}T00:00:00`);
+  const lastMonth = new Date(`${toIso}T00:00:00`);
+  await page.locator('#period-range-trigger').click();
+  while (true) {
+    const visibleMonth = await calendar.getAttribute('data-visible-month');
+    const [year, month] = visibleMonth.split('-').map(Number);
+    const visibleStart = new Date(year, month - 1, 1);
+    const visibleEnd = new Date(year, month - 1 + Number(await calendar.getAttribute('data-month-count')), 1);
+    if (firstMonth >= visibleStart && firstMonth < visibleEnd) break;
+    await page.locator(firstMonth < visibleStart ? '#period-calendar-prev' : '#period-calendar-next').click();
+  }
+  await page.locator(`.period-calendar-day[data-date="${fromIso}"]`).click();
+  while (true) {
+    const visibleMonth = await calendar.getAttribute('data-visible-month');
+    const count = Number(await calendar.getAttribute('data-month-count'));
+    const [year, month] = visibleMonth.split('-').map(Number);
+    const visibleStart = new Date(year, month - 1, 1);
+    const visibleEnd = new Date(year, month - 1 + count, 1);
+    if (lastMonth >= visibleStart && lastMonth < visibleEnd) break;
+    await page.locator(lastMonth < visibleStart ? '#period-calendar-prev' : '#period-calendar-next').click();
+  }
+  await page.locator(`.period-calendar-day[data-date="${toIso}"]`).click();
 }
 
 function dayRow(page, iso) {

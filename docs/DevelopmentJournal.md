@@ -273,3 +273,20 @@ Validation:
 Problems Found: none in the validated scope.
 Problems Remaining: none recorded.
 Next Recommended Sprint: none.
+
+## 30-11-2026 — Simplify work-period date selection
+
+Objective: replace the four start/end date controls with one calendar-based range selector.
+Root cause: the form displayed separate native calendar inputs and DD/MM/YYYY text inputs for each date, making the work-period selection feel duplicated.
+Files Changed:
+- views/new-invoice.ejs, public/js/invoice-form.js, public/css/invoice-builder.css
+- tests/helpers/invoice-period.js, tests/shared-week.spec.js, tests/wage-persistence.spec.js, tests/rep-login-test.spec.js, tests/admin-override.spec.js, tests/temp_week_start_check.spec.js
+Implementation Summary: reps now use one range field and choose a start then finish date in a two-month desktop calendar (one month on mobile). The calendar highlights the selected range, supports month navigation, preserves the submitted period values and wage behavior, and prevents saving an incomplete range.
+Validation:
+- `node --check public/js/invoice-form.js` and test JavaScript syntax checks — PASS.
+- `npm test` — PASS.
+- Focused Playwright invoice, range, wage-persistence and mobile specs — 16 passed.
+- Full Playwright suite — all but `auth.investigate.spec.js` passed; that test timed out waiting for its manual admin login response and failed again when run alone.
+Problems Found: the isolated auth investigation test times out while waiting for the login POST response; it does not exercise invoice date selection.
+Problems Remaining: the auth investigation timeout remains outside this sprint's scope.
+Next Recommended Sprint: investigate the standalone admin-login E2E timeout separately.

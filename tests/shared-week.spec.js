@@ -33,8 +33,7 @@ test.describe('Work period and day selection', () => {
   test('Period dates populate the day list and summary', async ({ page }) => {
     expect(page._jsErrors.filter(message => message.startsWith('PAGE ERROR:'))).toEqual([]);
 
-    await expect(page.locator('#period_from_display')).toHaveValue('24/08/2026');
-    await expect(page.locator('#period_to_display')).toHaveValue('29/08/2026');
+    await expect(page.locator('#period-range-trigger')).toContainText('24/08/2026 – 29/08/2026');
     await expect(page.locator('#calc-week-range')).toHaveText('24/08/2026 - 29/08/2026');
 
     await expect(dayRow(page, MON).locator('.weekday-date')).toHaveText('24/08/2026');
@@ -47,27 +46,50 @@ test.describe('Work period and day selection', () => {
     expect(page._jsErrors.filter(message => message.startsWith('PAGE ERROR:'))).toEqual([]);
   });
 
-  test('DD/MM/YYYY first-day entry updates the calendar and period', async ({ page }) => {
-    await page.fill('#period_from_display', '17/08/2026');
-    await page.locator('#period_from_display').dispatchEvent('change');
+  test('One calendar selects a start date and then a finish date', async ({ page }) => {
+    await page.locator('#period-range-trigger').click();
+    await page.locator('.period-calendar-day[data-date="2026-08-17"]').click();
 
     await expect(page.locator('#period_from')).toHaveValue('2026-08-17');
-    await expect(page.locator('#calc-week-range')).toHaveText('17/08/2026 - 29/08/2026');
+    await expect(page.locator('#period_to')).toHaveValue('');
+    await expect(page.locator('#period-calendar-status')).toHaveText('Now choose the finishing date.');
+
+    await page.locator('.period-calendar-day[data-date="2026-08-22"]').click();
+    await expect(page.locator('#period_to')).toHaveValue('2026-08-22');
+    await expect(page.locator('#period-calendar')).toBeHidden();
+    await expect(page.locator('#period-range-trigger')).toContainText('17/08/2026 – 22/08/2026');
+    await expect(page.locator('#calc-week-range')).toHaveText('17/08/2026 - 22/08/2026');
     await expect(dayRow(page, '2026-08-17').locator('.weekday-date')).toHaveText('17/08/2026');
   });
 
-  test('DD/MM/YYYY entry rejects impossible dates', async ({ page }) => {
-    await page.fill('#period_from_display', '31/02/2026');
-    await page.locator('#period_from_display').dispatchEvent('change');
+  test('Mobile calendar navigates to a finish date in the next month', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await setPeriod(page, '2026-08-31', '2026-09-05');
 
-    await expect(page.locator('#period_from_display')).toHaveJSProperty('validationMessage', 'Enter a valid date in DD/MM/YYYY format.');
-    await expect(page.locator('#period_from')).not.toHaveValue('2026-02-31');
+    await expect(page.locator('#period-range-trigger')).toContainText('31/08/2026 – 05/09/2026');
+    await expect(page.locator('#period-calendar')).toHaveAttribute('data-month-count', '1');
+    await expect(page.locator('#calc-days-standard .weekday')).toHaveCount(6);
   });
 
-  test('A last day before the first day shows an error and no wage line', async ({ page }) => {
-    await setPeriod(page, MON, '2026-08-20');
-    await expect(page.locator('#period-error')).toBeVisible();
-    await expect(page.locator('#period-error')).toHaveText('The last day must be on or after the first day.');
+  test('Selecting a finish date before the start restarts date selection', async ({ page }) => {
+    await page.locator('#period-range-trigger').click();
+    await page.locator('.period-calendar-day[data-date="2026-08-24"]').click();
+    await page.locator('.period-calendar-day[data-date="2026-08-20"]').click();
+
+    await expect(page.locator('#period_from')).toHaveValue('2026-08-20');
+    await expect(page.locator('#period_to')).toHaveValue('');
+    await expect(page.locator('#period-calendar')).toBeVisible();
+    await expect(page.locator('#period-calendar-status')).toHaveText('Now choose the finishing date.');
+  });
+
+  test('A date before the start restarts selection and leaves no wage line', async ({ page }) => {
+    await page.locator('#period-range-trigger').click();
+    await page.locator('.period-calendar-day[data-date="2026-08-24"]').click();
+    await page.locator('.period-calendar-day[data-date="2026-08-20"]').click();
+
+    await expect(page.locator('#period_from')).toHaveValue('2026-08-20');
+    await expect(page.locator('#period_to')).toHaveValue('');
+    await expect(page.locator('#period-error')).toBeHidden();
     await expect(page.locator('[data-line-item-type="wages"]')).toHaveCount(0);
   });
 

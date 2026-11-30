@@ -57,21 +57,23 @@
         </div>
 
         <div class="period-fields">
-          <div class="field week-start-field">
-            <label for="period_from_display">First day <span class="muted">(DD/MM/YYYY)</span></label>
-            <div class="date-input-wrapper">
-              <input type="date" name="period_from" id="period_from" value="<%= issueDate %>" aria-label="Choose first day from calendar">
-              <input type="text" id="period_from_display" inputmode="numeric" autocomplete="off" placeholder="DD/MM/YYYY" pattern="\d{2}/\d{2}/\d{4}">
+          <div class="field period-range-field">
+            <span class="field-label" id="period-range-label">Work dates <span class="muted">(DD/MM/YYYY)</span></span>
+            <button type="button" class="input period-range-trigger" id="period-range-trigger" aria-labelledby="period-range-label period-range-value" aria-haspopup="dialog" aria-expanded="false" aria-controls="period-calendar">
+              <span id="period-range-value"></span>
               <svg class="date-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 3h10v10H3z" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M3 6h10M7 3v4" stroke="currentColor" stroke-width="1.5"/></svg>
-            </div>
+            </button>
           </div>
-          <div class="field week-start-field">
-            <label for="period_to_display">Last day <span class="muted">(DD/MM/YYYY)</span></label>
-            <div class="date-input-wrapper">
-              <input type="date" name="period_to" id="period_to" aria-label="Choose last day from calendar">
-              <input type="text" id="period_to_display" inputmode="numeric" autocomplete="off" placeholder="DD/MM/YYYY" pattern="\d{2}/\d{2}/\d{4}">
-              <svg class="date-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 3h10v10H3z" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M3 6h10M7 3v4" stroke="currentColor" stroke-width="1.5"/></svg>
+          <input type="hidden" name="period_from" id="period_from" value="<%= issueDate %>">
+          <input type="hidden" name="period_to" id="period_to">
+          <div class="period-calendar" id="period-calendar" role="dialog" aria-label="Choose work period" aria-modal="false" hidden>
+            <div class="period-calendar-header">
+              <button type="button" class="btn btn-ghost btn-small" id="period-calendar-prev" aria-label="Previous month">‹</button>
+              <strong id="period-calendar-month-label"></strong>
+              <button type="button" class="btn btn-ghost btn-small" id="period-calendar-next" aria-label="Next month">›</button>
             </div>
+            <div class="period-calendar-months" id="period-calendar-months"></div>
+            <p class="period-calendar-status" id="period-calendar-status" aria-live="polite">Choose a starting date.</p>
           </div>
         </div>
         <p class="period-error" id="period-error" role="alert" hidden></p>

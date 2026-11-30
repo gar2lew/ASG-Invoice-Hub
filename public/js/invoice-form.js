@@ -99,32 +99,170 @@ function parseDisplayDate(value) {
   return date;
 }
 
-function syncDateDisplay(calendar, display) {
-  var date = calendar.value ? parseLocalDate(calendar.value) : null;
-  display.value = date ? fmtDate(date) : '';
-  display.setCustomValidity('');
+var calendarVisibleMonth = null;
+
+function shiftMonth(date, amount) {
+  return new Date(date.getFullYear(), date.getMonth() + amount, 1);
 }
 
-// Keeps a native date picker and its DD/MM/YYYY text field in step.
-function bindDateField(calendar, display, onChange) {
-  calendar.addEventListener('change', function () {
-    syncDateDisplay(calendar, display);
-    onChange();
+function isoForMonth(date) {
+  return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0');
+}
+
+function updateRangeTrigger() {
+  var value = document.getElementById('period-range-value');
+  var trigger = document.getElementById('period-range-trigger');
+  if (!value || !trigger) return;
+  var from = parseLocalDate(weekState.periodFrom);
+  var to = parseLocalDate(weekState.periodTo);
+  value.textContent = from && to ? fmtDate(from) + ' – ' + fmtDate(to) : from ? fmtDate(from) + ' – Choose finish date' : 'Choose start and finish dates';
+}
+
+function renderCalendarMonth(month) {
+  var panel = document.createElement('section');
+  panel.className = 'period-calendar-month';
+  var heading = document.createElement('h3');
+  heading.className = 'period-calendar-month-title';
+  heading.textContent = month.toLocaleDateString('en-AU', { month: 'long', year: 'numeric' });
+  panel.appendChild(heading);
+
+  var grid = document.createElement('div');
+  grid.className = 'period-calendar-grid';
+  grid.setAttribute('aria-label', 'Days of the month');
+  ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].forEach(function (name) {
+    var label = document.createElement('span');
+    label.className = 'period-calendar-weekday';
+    label.textContent = name;
+    grid.appendChild(label);
   });
-  display.addEventListener('input', function () {
-    display.setCustomValidity('');
+
+  var offset = (month.getDay() + 6) % 7;
+  for (var blank = 0; blank < offset; blank++) {
+    var spacer = document.createElement('span');
+    spacer.className = 'period-calendar-spacer';
+    grid.appendChild(spacer);
+  }
+
+  var days = new Date(month.getFullYear(), month.getMonth() + 1, 0).getDate();
+  for (var day = 1; day <= days; day++) {
+    var date = new Date(month.getFullYear(), month.getMonth(), day);
+    var iso = formatDateForInput(date);
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'period-calendar-day';
+    button.setAttribute('data-date', iso);
+    button.setAttribute('aria-label', date.toLocaleDateString('en-AU', { day: 'numeric', month: 'long', year: 'numeric' }));
+    button.textContent = String(day);
+    if (iso === weekState.periodFrom || iso === weekState.periodTo) button.classList.add('is-range-edge');
+    if (weekState.periodFrom && weekState.periodTo && iso > weekState.periodFrom && iso < weekState.periodTo) button.classList.add('is-in-range');
+    if (iso === weekState.periodFrom || iso === weekState.periodTo) button.setAttribute('aria-pressed', 'true');
+    else button.setAttribute('aria-pressed', 'false');
+    grid.appendChild(button);
+  }
+  panel.appendChild(grid);
+  return panel;
+}
+
+function renderPeriodCalendar() {
+  var calendar = document.getElementById('period-calendar');
+  var months = document.getElementById('period-calendar-months');
+  var label = document.getElementById('period-calendar-month-label');
+  if (!calendar || !months || !label || !calendarVisibleMonth) return;
+  var nextMonth = shiftMonth(calendarVisibleMonth, 1);
+  var compact = window.matchMedia && window.matchMedia('(max-width: 540px)').matches;
+  calendar.setAttribute('data-visible-month', isoForMonth(calendarVisibleMonth));
+  calendar.setAttribute('data-month-count', compact ? '1' : '2');
+  label.textContent = calendarVisibleMonth.toLocaleDateString('en-AU', { month: 'long', year: 'numeric' }) + (compact ? '' : ' – ' + nextMonth.toLocaleDateString('en-AU', { month: 'long', year: 'numeric' }));
+  if (compact) months.replaceChildren(renderCalendarMonth(calendarVisibleMonth));
+  else months.replaceChildren(renderCalendarMonth(calendarVisibleMonth), renderCalendarMonth(nextMonth));
+}
+
+function setPeriodDates(from, to) {
+  var fromInput = document.getElementById('period_from');
+  var toInput = document.getElementById('period_to');
+  if (fromInput) fromInput.value = from || '';
+  if (toInput) toInput.value = to || '';
+  readPeriodInputs();
+  updateRangeTrigger();
+}
+
+function initializePeriodCalendar() {
+  var trigger = document.getElementById('period-range-trigger');
+  var calendar = document.getElementById('period-calendar');
+  var months = document.getElementById('period-calendar-months');
+  if (!trigger || !calendar || !months) return;
+  calendarVisibleMonth = shiftMonth(parseLocalDate(weekState.periodFrom) || new Date(), 0);
+  renderPeriodCalendar();
+  updateRangeTrigger();
+
+  trigger.addEventListener('click', function () {
+    calendar.hidden = !calendar.hidden;
+    trigger.setAttribute('aria-expanded', String(!calendar.hidden));
+    if (!calendar.hidden) {
+      var status = document.getElementById('period-calendar-status');
+      if (status) status.textContent = weekState.periodFrom && !weekState.periodTo ? 'Now choose the finishing date.' : 'Choose a starting date.';
+      renderPeriodCalendar();
+    }
   });
-  display.addEventListener('change', function () {
-    var date = parseDisplayDate(display.value);
-    if (!date) {
-      display.setCustomValidity('Enter a valid date in DD/MM/YYYY format.');
-      display.reportValidity();
+  document.getElementById('period-calendar-prev').addEventListener('click', function () {
+    calendarVisibleMonth = shiftMonth(calendarVisibleMonth, -1);
+    renderPeriodCalendar();
+  });
+  document.getElementById('period-calendar-next').addEventListener('click', function () {
+    calendarVisibleMonth = shiftMonth(calendarVisibleMonth, 1);
+    renderPeriodCalendar();
+  });
+  months.addEventListener('click', function (event) {
+    var dayButton = event.target.closest('.period-calendar-day');
+    if (!dayButton) return;
+    var selectedDate = dayButton.getAttribute('data-date');
+    var status = document.getElementById('period-calendar-status');
+    var error = document.getElementById('period-error');
+    if (!weekState.periodFrom || weekState.periodTo || selectedDate < weekState.periodFrom) {
+      setPeriodDates(selectedDate, '');
+      if (status) status.textContent = 'Now choose the finishing date.';
+      if (error) error.hidden = true;
+      onPeriodChange();
+      renderPeriodCalendar();
       return;
     }
-    display.setCustomValidity('');
-    calendar.value = formatDateForInput(date);
-    syncDateDisplay(calendar, display);
-    onChange();
+
+    var fromDate = parseLocalDate(weekState.periodFrom);
+    var toDate = parseLocalDate(selectedDate);
+    var duration = Math.round((toDate - fromDate) / 86400000) + 1;
+    if (duration > MAX_PERIOD_DAYS) {
+      if (error) {
+        error.textContent = 'A work period can be up to ' + MAX_PERIOD_DAYS + ' days.';
+        error.hidden = false;
+      }
+      if (status) status.textContent = 'That range is too long. Choose a finishing date within 31 days.';
+      return;
+    }
+
+    setPeriodDates(weekState.periodFrom, selectedDate);
+    calendar.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (status) status.textContent = 'Work period selected.';
+    onPeriodChange();
+    renderPeriodCalendar();
+    trigger.focus();
+  });
+
+  document.getElementById('period-calendar').addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') {
+      calendar.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+      trigger.focus();
+    }
+  });
+  document.addEventListener('click', function (event) {
+    var path = typeof event.composedPath === 'function' ? event.composedPath() : [];
+    var insideCalendar = calendar.contains(event.target) || path.indexOf(calendar) !== -1;
+    var insideTrigger = trigger.contains(event.target) || path.indexOf(trigger) !== -1;
+    if (!calendar.hidden && !insideCalendar && !insideTrigger) {
+      calendar.hidden = true;
+      trigger.setAttribute('aria-expanded', 'false');
+    }
   });
 }
 
@@ -332,9 +470,8 @@ function initializeWeekState() {
     fromCal.value = mondayOnOrBefore(fromCal.value);
     if (toCal && !toCal.value) toCal.value = addDaysIso(fromCal.value, 5);
   }
-  if (fromCal) syncDateDisplay(fromCal, document.getElementById('period_from_display'));
-  if (toCal) syncDateDisplay(toCal, document.getElementById('period_to_display'));
   readPeriodInputs();
+  initializePeriodCalendar();
   if (!isEditing) weekState.dayStates = {};
 }
 
@@ -343,9 +480,10 @@ function onPeriodChange() {
   var errorEl = document.getElementById('period-error');
   if (errorEl) {
     errorEl.textContent = error;
-    errorEl.hidden = !error;
+    errorEl.hidden = !error || Boolean(weekState.periodFrom && !weekState.periodTo);
   }
   if (weekRangeEl) weekRangeEl.textContent = fmtPeriod();
+  updateRangeTrigger();
   if (!isEditing && !hasInitializedDefaultWeek) {
     var periodDays = getPeriodDays();
     if (periodDays.length === 6 && periodDays[0].name === 'Mon' && periodDays[5].name === 'Sat') {
@@ -356,11 +494,6 @@ function onPeriodChange() {
   renderDayList();
   updatePreview();
   syncWageLine();
-}
-
-function readPeriodAndRefresh() {
-  readPeriodInputs();
-  onPeriodChange();
 }
 
 function renderDayList() {
@@ -756,14 +889,6 @@ if (form) {
     setAllDays(function () { return 'off'; });
   });
 
-  // Work period
-  var periodFrom = document.getElementById('period_from');
-  var periodTo = document.getElementById('period_to');
-  if (periodFrom && periodTo) {
-    bindDateField(periodFrom, document.getElementById('period_from_display'), readPeriodAndRefresh);
-    bindDateField(periodTo, document.getElementById('period_to_display'), readPeriodAndRefresh);
-  }
-
   // Add line
   var addLineBtn = document.getElementById('add-line');
   if (addLineBtn) addLineBtn.addEventListener('click', function () {
@@ -782,6 +907,10 @@ if (form) form.addEventListener('submit', function (e) {
   e.preventDefault();
   var sendNowEl = document.getElementById('send_now');
   if (sendNowEl) sendNowEl.checked = false;
+  if (getPeriodError()) {
+    showError('Choose both a start and finish date for the work period.');
+    return;
+  }
   var payload = buildPayload();
 
   if (!payload.items.length) {
@@ -851,9 +980,10 @@ if (typeof window.existingItems !== 'undefined' && Array.isArray(window.existing
     var periodToCal = document.getElementById('period_to');
     periodFromCal.value = savedDays[0].iso;
     periodToCal.value = savedDays[savedDays.length - 1].iso;
-    syncDateDisplay(periodFromCal, document.getElementById('period_from_display'));
-    syncDateDisplay(periodToCal, document.getElementById('period_to_display'));
     readPeriodInputs();
+    calendarVisibleMonth = shiftMonth(parseLocalDate(weekState.periodFrom), 0);
+    updateRangeTrigger();
+    renderPeriodCalendar();
 
     weekState.dayStates = {};
     savedDays.forEach(function (d) { weekState.dayStates[d.iso] = d.state; });

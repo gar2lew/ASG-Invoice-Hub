@@ -9,7 +9,6 @@ test.describe('Rep Login Test', () => {
     // Wait for the invoice form to be visible
     await expect(page.locator('#invoice-form')).toBeVisible();
     // The work period picker is visible
-    await expect(page.locator('#period_from')).toBeVisible();
-    await expect(page.locator('#period_to')).toBeVisible();
+    await expect(page.locator('#period-range-trigger')).toBeVisible();
   });
 });
