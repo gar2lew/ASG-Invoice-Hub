@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { setPeriod, setDayState, expectTotal } = require('./helpers/invoice-period');
 
 test.describe('Structured Wage Descriptions', () => {
   test.beforeEach(async ({ page }) => {
@@ -20,50 +21,31 @@ test.describe('Structured Wage Descriptions', () => {
       state: 'attached',
       timeout: 5000
     });
+    await setPeriod(page, '2026-08-24', '2026-08-29');
+    await expect(page.locator('#calc-days-standard .weekday')).toHaveCount(6);
   });
 
-  async function setDayState(page, day, state) {
-    const isSat = day === 'Sat';
-    const sel = isSat
-      ? `.saturday-controls .day-btn[data-state="${state}"]`
-      : `.weekday[data-day="${day}"] .day-btn[data-state="${state}"]`;
-    const btn = page.locator(sel);
-    await btn.click();
-    await page.waitForTimeout(50);
-  }
-
-  test('wage line has structured primary description and day details', async ({ page }) => {
-    // Clear week first
-    await page.locator('#clear-week').click();
-    await page.waitForTimeout(100);
-
-    await page.fill('#week_start', '2026-08-24');
-    await page.waitForTimeout(100);
-
-    // Select Mon, Tue, Wed, Thu (full), Sat (half)
-    await setDayState(page, 'Mon', 'full');
-    await setDayState(page, 'Tue', 'full');
-    await setDayState(page, 'Wed', 'full');
-    await setDayState(page, 'Thu', 'full');
-    await setDayState(page, 'Sat', 'half');
-    await page.waitForTimeout(100);
+  test('wage line has structured description and day details', async ({ page }) => {
+    // Mon-Thu worked (default), Fri off, Sat half.
+    await setDayState(page, '2026-08-28', 'off');
+    await setDayState(page, '2026-08-29', 'half');
 
     await page.fill('#customer_name', 'Test Customer');
     await page.fill('#customer_address', '123 Test Street');
     await page.fill('#notes', 'Test notes');
 
     const wageRow = page.locator('[data-line-item-type="wages"]').first();
-    expect(await wageRow.isVisible()).toBeTruthy();
+    await expect(wageRow).toBeVisible();
 
     const primaryDesc = await wageRow.locator('input[name="item_description"]').inputValue();
-    expect(primaryDesc).toBe('Wages/Retainer - Week of 24/08/2026 - 29/08/2026');
+    expect(primaryDesc).toBe('Wages/Retainer - 24/08/2026 - 29/08/2026');
     expect(primaryDesc).not.toContain('$900.00');
 
     const wageLineRate = await wageRow.locator('input[name="item_rate"]').inputValue();
-    expect(wageLineRate).toContain('750');
+    expect(wageLineRate).toBe('820');
 
     const detailsRow = wageRow.locator('..').locator('.wage-details').first();
-    expect(await detailsRow.isVisible()).toBeTruthy();
+    await expect(detailsRow).toBeVisible();
 
     const detailsText = await detailsRow.textContent();
     expect(detailsText).toContain('Mon - 24/08/2026');
@@ -71,53 +53,43 @@ test.describe('Structured Wage Descriptions', () => {
     expect(detailsText).toContain('Wed - 26/08/2026');
     expect(detailsText).toContain('Thu - 27/08/2026');
     expect(detailsText).toContain('Sat - 29/08/2026');
-
     expect(detailsText).not.toContain('Fri');
 
-    const previewItems = page.locator('#pv-items');
-    const previewHtml = await previewItems.innerHTML();
-    expect(previewHtml).toContain('Wages/Retainer - Week of');
+    const previewHtml = await page.locator('#pv-items').innerHTML();
+    expect(previewHtml).toContain('Wages/Retainer - 24/08/2026 - 29/08/2026');
     expect(previewHtml).toContain('Mon - 24/08/2026');
     expect(previewHtml).toContain('Sat - 29/08/2026');
+
+    expect(page._jsErrors.filter(message => message.startsWith('PAGE ERROR:'))).toEqual([]);
   });
 
-  test('ordinary line items remain compatible', async ({ page }) => {
-    // Clear week first
+  test('ordinary line items remain compatible alongside the wage line', async ({ page }) => {
+    // Only Monday worked.
     await page.locator('#clear-week').click();
-    await page.waitForTimeout(100);
-
-    await setDayState(page, 'Mon', 'full');
-    await page.waitForTimeout(100);
+    await setDayState(page, '2026-08-24', 'full');
 
     const wageRow = page.locator('[data-line-item-type="wages"]').first();
-    expect(await wageRow.isVisible()).toBeTruthy();
+    await expect(wageRow).toBeVisible();
+    await expect(wageRow.locator('input[name="item_rate"]')).toHaveValue('180');
 
-    const detailsRow = wageRow.locator('..').locator('.wage-details').first();
+    // A manual item added after the wage line is kept and totalled separately.
+    await page.locator('#add-line').click();
+    const manualRow = page.locator('.line-row:not(.line-head):not(.wage-details):not([data-line-item-type="wages"])').last();
+    await manualRow.locator('input[name="item_description"]').fill('Mileage');
+    await manualRow.locator('input[name="item_qty"]').fill('2');
+    await manualRow.locator('input[name="item_rate"]').fill('10');
+
+    await expect(page.locator('#t-subtotal')).toHaveText('$200.00');
+    await expect(page.locator('#t-total')).toHaveText('$200.00');
+    expect(page._jsErrors.filter(message => message.startsWith('PAGE ERROR:'))).toEqual([]);
   });
 
   test('half-day details render correctly', async ({ page }) => {
-    // Clear week first
-    await page.locator('#clear-week').click();
-    await page.waitForTimeout(100);
+    const detailsText = await page.locator('.wage-details').first().textContent();
 
-    await page.fill('#week_start', '2026-08-24');
-    await page.waitForTimeout(100);
-
-    // Select Mon Half, Tue Full
-    await setDayState(page, 'Mon', 'half');
-    await setDayState(page, 'Tue', 'full');
-    await page.waitForTimeout(100);
-
-    await page.fill('#customer_name', 'Half Day Test');
-    const detailsRow = page.locator('.wage-details').first();
-    const detailsText = await detailsRow.textContent();
-
-    // Half day should use half the shared six-day allocation.
-    expect(detailsText).toContain('Half day');
-    expect(detailsText).toContain('$83.33');
-
-    // Full day uses the shared six-day allocation.
-    expect(detailsText).toContain('Full day');
-    expect(detailsText).toContain('$166.67');
+    expect(detailsText).toContain('Mon - 24/08/2026 - Full day - $180.00');
+    expect(detailsText).toContain('Sat - 29/08/2026 - Half day - $100.00');
+    await expectTotal(page, '$1,000.00');
+    expect(page._jsErrors.filter(message => message.startsWith('PAGE ERROR:'))).toEqual([]);
   });
 });

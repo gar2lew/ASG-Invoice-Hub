@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { setPeriod } = require('./helpers/invoice-period');
 
 test.use({ storageState: 'e2e-storage-state.json' });
 
@@ -27,11 +28,8 @@ test.describe('Invoice Edit Route', () => {
     await page.fill('#customer_name', 'PUT Test Customer');
     await page.fill('#customer_address', '123 PUT St');
 
-    const days = ['Mon', 'Tue', 'Wed'];
-    for (const day of days) {
-      const btn = page.locator(`.weekday[data-day="${day}"] .day-btn[data-state="full"]`);
-      await btn.click();
-    }
+    // Mon-Wed are worked by default for this period
+    await setPeriod(page, '2026-08-24', '2026-08-26');
 
     // Save as draft
     await page.click('#submit-draft');
@@ -39,6 +37,7 @@ test.describe('Invoice Edit Route', () => {
     const viewUrl = page.url();
     const invoiceIdMatch = viewUrl.match(/\/invoices\/(\d+)/);
     const invoiceId = invoiceIdMatch[1];
+    const originalNumber = (await page.locator('.page-title').textContent()).trim();
 
     // Go to edit page
     await page.goto(`/invoices/${invoiceId}/edit`);
@@ -54,8 +53,6 @@ test.describe('Invoice Edit Route', () => {
 
     // Change notes
     await page.fill('#notes', 'Updated notes');
-    await page.locator('.invoice-more-options summary').click();
-    await page.fill('#invoice_number', 'INV-9001');
 
     // Save edit - should use PUT
     const putResponse = page.waitForResponse((resp) => {
@@ -71,7 +68,7 @@ test.describe('Invoice Edit Route', () => {
     // Verify the notes were saved
     const notesText = await page.locator('.detail-notes').textContent();
     expect(notesText).toContain('Updated notes');
-    await expect(page.locator('.page-title')).toHaveText('INV-9001');
+    await expect(page.locator('.page-title')).toHaveText(originalNumber);
   });
 
   test('draft invoice shows Edit invoice button', async ({ page }) => {
@@ -81,15 +78,13 @@ test.describe('Invoice Edit Route', () => {
     await page.fill('#customer_name', 'Draft Test Customer');
     await page.fill('#customer_address', '123 Draft St');
 
-    const days = ['Mon', 'Tue', 'Wed'];
-    for (const day of days) {
-      const btn = page.locator(`.weekday[data-day="${day}"] .day-btn[data-state="full"]`);
-      await btn.click();
-    }
+    // Mon-Wed are worked by default for this period
+    await setPeriod(page, '2026-08-24', '2026-08-26');
 
     await page.click('#submit-draft');
     await page.waitForURL(/\/invoices\/(\d+)/);
 
+    await page.locator('.invoice-more-actions summary').click();
     const editBtn = page.locator('a[href*="/edit"]', { hasText: 'Edit invoice' });
     await expect(editBtn).toBeVisible();
   });
@@ -105,11 +100,8 @@ test.describe('Invoice Edit Route', () => {
     await page.fill('#customer_name', 'Paid Test Customer');
     await page.fill('#customer_address', '123 Paid St');
 
-    const days = ['Mon', 'Tue', 'Wed'];
-    for (const day of days) {
-      const btn = page.locator(`.weekday[data-day="${day}"] .day-btn[data-state="full"]`);
-      await btn.click();
-    }
+    // Mon-Wed are worked by default for this period
+    await setPeriod(page, '2026-08-24', '2026-08-26');
 
     await page.click('#submit-draft');
     await page.waitForURL(/\/invoices\/(\d+)/);

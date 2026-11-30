@@ -165,21 +165,21 @@ test.describe('Authentication Investigation', () => {
     console.log('  URL:', page.url());
     console.log('  Title:', await page.title());
 
-    // Check for the week_start input
-    const weekStartExists = await page.locator('#week_start').count() > 0;
+    // Check for the period_from input
+    const weekStartExists = await page.locator('#period_from').count() > 0;
     console.log('  Week start input exists:', weekStartExists);
 
     if (weekStartExists) {
-      const weekStartValue = await page.locator('#week_start').inputValue();
+      const weekStartValue = await page.locator('#period_from').inputValue();
       console.log('  Week start value:', weekStartValue || '(empty)');
 
       // Try to fill it
       try {
-        await page.fill('#week_start', '2026-08-24');
-        const afterFill = await page.locator('#week_start').inputValue();
+        await page.fill('#period_from', '2026-08-24');
+        const afterFill = await page.locator('#period_from').inputValue();
         console.log('  After fill attempt:', afterFill);
       } catch (e) {
-        console.log('  Failed to fill week_start:', e.message);
+        console.log('  Failed to fill period_from:', e.message);
       }
     }
 

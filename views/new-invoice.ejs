@@ -43,164 +43,67 @@
           <span class="field-label">Address</span>
           <textarea class="input" name="customer_address" id="customer_address" rows="2"><%= typeof customer_address !== 'undefined' && customer_address ? customer_address : '' %></textarea>
         </label>
-        <details class="invoice-more-options">
-          <summary>More options</summary>
-          <div class="grid2">
-            <label class="field">
-              <span class="field-label">Invoice number</span>
-              <input class="input" type="text" name="invoice_number" id="invoice_number" value="<%= nextNumber %>" placeholder="e.g. INV-0045">
-              <span class="hint">Suggested automatically. You can change this number while the invoice is a draft.</span>
-              <span class="checkline"><input type="checkbox" name="continue_numbering" id="continue_numbering"><span>Continue numbering from here on next invoice</span></span>
-            </label>
-            <label class="field">
-              <span class="field-label">Accounts email</span>
-              <input class="input" type="email" name="customer_email" id="customer_email" value="<%= typeof customer_email !== 'undefined' && customer_email ? customer_email : '' %>">
-            </label>
-          </div>
-        </details>
+        <label class="field">
+          <span class="field-label">Accounts email</span>
+          <input class="input" type="email" name="customer_email" id="customer_email" value="<%= typeof customer_email !== 'undefined' && customer_email ? customer_email : '' %>">
+        </label>
       </section>
       
-      <!-- SECTION 2: Weekly Wages -->
+      <!-- SECTION 2: Work period and days worked -->
       <section class="card card-wages">
         <div class="card-head">
-          <h2 class="card-title">Weekly wages</h2>
-          <p class="card-sub">Select days worked. Week of <span id="calc-week-range" class="week-range-display"></span></p>
+          <h2 class="card-title">Work period</h2>
+          <p class="card-sub">A full week is $1,000. Turn off any days not worked.</p>
         </div>
-        
-        <!-- Rate display -->
-        <p class="wage-rates">$1,000 ÷ 6 days = $166.67 per worked day. Half days are half that amount.</p>
-        
-        <!-- Weekday grid -->
-        <div class="weekdays" id="calc-days-standard">
-          <div class="weekday" data-day="Mon">
-            <span class="weekday-name">Mon</span>
-            <span class="weekday-date" id="date-Mon">-</span>
-            <div class="weekday-controls">
-              <button type="button" class="day-btn day-btn-active" data-state="off">Off</button>
-              <button type="button" class="day-btn" data-state="half">Half</button>
-              <button type="button" class="day-btn" data-state="full">Worked</button>
+
+        <div class="period-fields">
+          <div class="field week-start-field">
+            <label for="period_from_display">First day <span class="muted">(DD/MM/YYYY)</span></label>
+            <div class="date-input-wrapper">
+              <input type="date" name="period_from" id="period_from" value="<%= issueDate %>" aria-label="Choose first day from calendar">
+              <input type="text" id="period_from_display" inputmode="numeric" autocomplete="off" placeholder="DD/MM/YYYY" pattern="\d{2}/\d{2}/\d{4}">
+              <svg class="date-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 3h10v10H3z" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M3 6h10M7 3v4" stroke="currentColor" stroke-width="1.5"/></svg>
             </div>
           </div>
-          <div class="weekday" data-day="Tue">
-            <span class="weekday-name">Tue</span>
-            <span class="weekday-date" id="date-Tue">-</span>
-            <div class="weekday-controls">
-              <button type="button" class="day-btn day-btn-active" data-state="off">Off</button>
-              <button type="button" class="day-btn" data-state="half">Half</button>
-              <button type="button" class="day-btn" data-state="full">Worked</button>
-            </div>
-          </div>
-          <div class="weekday" data-day="Wed">
-            <span class="weekday-name">Wed</span>
-            <span class="weekday-date" id="date-Wed">-</span>
-            <div class="weekday-controls">
-              <button type="button" class="day-btn day-btn-active" data-state="off">Off</button>
-              <button type="button" class="day-btn" data-state="half">Half</button>
-              <button type="button" class="day-btn" data-state="full">Worked</button>
-            </div>
-          </div>
-          <div class="weekday" data-day="Thu">
-            <span class="weekday-name">Thu</span>
-            <span class="weekday-date" id="date-Thu">-</span>
-            <div class="weekday-controls">
-              <button type="button" class="day-btn day-btn-active" data-state="off">Off</button>
-              <button type="button" class="day-btn" data-state="half">Half</button>
-              <button type="button" class="day-btn" data-state="full">Worked</button>
-            </div>
-          </div>
-          <div class="weekday" data-day="Fri">
-            <span class="weekday-name">Fri</span>
-            <span class="weekday-date" id="date-Fri">-</span>
-            <div class="weekday-controls">
-              <button type="button" class="day-btn day-btn-active" data-state="off">Off</button>
-              <button type="button" class="day-btn" data-state="half">Half</button>
-              <button type="button" class="day-btn" data-state="full">Worked</button>
+          <div class="field week-start-field">
+            <label for="period_to_display">Last day <span class="muted">(DD/MM/YYYY)</span></label>
+            <div class="date-input-wrapper">
+              <input type="date" name="period_to" id="period_to" aria-label="Choose last day from calendar">
+              <input type="text" id="period_to_display" inputmode="numeric" autocomplete="off" placeholder="DD/MM/YYYY" pattern="\d{2}/\d{2}/\d{4}">
+              <svg class="date-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 3h10v10H3z" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M3 6h10M7 3v4" stroke="currentColor" stroke-width="1.5"/></svg>
             </div>
           </div>
         </div>
-        
-        <!-- Quick actions -->
+        <p class="period-error" id="period-error" role="alert" hidden></p>
+        <p class="period-summary">Selected: <span id="calc-week-range" class="week-range-display"></span></p>
+
+        <p class="wage-rates">Full week: Monday–Friday ($200 per day) and Saturday half day ($100).</p>
+
         <div class="quick-actions">
-          <button type="button" class="btn btn-ghost btn-small" id="select-mon-fri">Select Mon-Fri</button>
-          <button type="button" class="btn btn-ghost btn-small" id="select-mon-sat">Select Mon-Sat</button>
-          <button type="button" class="btn btn-ghost btn-small" id="clear-week">Clear Week</button>
+          <button type="button" class="btn btn-ghost btn-small" id="select-full-week">Full $1,000 week</button>
+          <button type="button" class="btn btn-ghost btn-small" id="clear-week">Clear all days</button>
         </div>
-        
-        <!-- Saturday -->
-        <div class="saturday-section">
-          <div class="saturday-inner">
-            <div class="saturday-info">
-              <span class="saturday-name">Saturday</span>
-              <span class="saturday-date" id="date-Sat">-</span>
-            </div>
-            <div class="saturday-controls">
-              <button type="button" class="day-btn day-btn-active" data-state="off" id="sat-off">Off</button>
-              <button type="button" class="day-btn" data-state="half" id="sat-half">Half</button>
-              <button type="button" class="day-btn" data-state="full" id="sat-full">Worked</button>
-            </div>
-          </div>
-        </div>
-        
-        <!-- Week total -->
+
+        <div class="weekdays day-list" id="calc-days-standard"></div>
+
         <div class="week-total">
-          <span class="week-total-label">Week total</span>
+          <span class="week-total-label">Wages total</span>
           <span class="week-total-value" id="calc-total">$0.00</span>
         </div>
         <div class="week-breakdown muted" id="calc-breakdown">Select days worked to calculate wages.</div>
-        
-        <div class="field week-start-field">
-          <label for="week_start">Week starting</label>
-          <div class="date-input-wrapper">
-            <input type="date" name="week_start" id="week_start" value="<%= issueDate %>">
-            <svg class="date-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M3 3h10v10H3z" stroke="currentColor" stroke-width="1.5" fill="none"/><path d="M3 6h10M7 3v4" stroke="currentColor" stroke-width="1.5"/></svg>
-          </div>
-        </div>
       </section>
-      
-      <!-- SECTION 3: Dates & Notes -->
+
+      <!-- SECTION 3: Notes -->
       <section class="card card-dates">
         <div class="card-head">
-          <h2 class="card-title">Dates & notes</h2>
-          <p class="card-sub">Verify dates for selected days.</p>
+          <h2 class="card-title">Notes</h2>
         </div>
-        <div class="wage-dates-grid" id="wage-days">
-          <div class="wage-day-tile" data-day="Mon">
-            <span class="wage-day-name">Mon</span>
-            <span class="wage-date-display">-</span>
-            <input class="input input-sm wage-date" type="date" name="date_Mon" hidden>
-          </div>
-          <div class="wage-day-tile" data-day="Tue">
-            <span class="wage-day-name">Tue</span>
-            <span class="wage-date-display">-</span>
-            <input class="input input-sm wage-date" type="date" name="date_Tue" hidden>
-          </div>
-          <div class="wage-day-tile" data-day="Wed">
-            <span class="wage-day-name">Wed</span>
-            <span class="wage-date-display">-</span>
-            <input class="input input-sm wage-date" type="date" name="date_Wed" hidden>
-          </div>
-          <div class="wage-day-tile" data-day="Thu">
-            <span class="wage-day-name">Thu</span>
-            <span class="wage-date-display">-</span>
-            <input class="input input-sm wage-date" type="date" name="date_Thu" hidden>
-          </div>
-          <div class="wage-day-tile" data-day="Fri">
-            <span class="wage-day-name">Fri</span>
-            <span class="wage-date-display">-</span>
-            <input class="input input-sm wage-date" type="date" name="date_Fri" hidden>
-          </div>
-          <div class="wage-day-tile wage-day-tile-sat" data-day="Sat">
-            <span class="wage-day-name">Sat</span>
-            <span class="wage-date-display">-</span>
-            <input class="input input-sm wage-date" type="date" name="date_Sat" hidden>
-          </div>
-        </div>
-        <label class="field" style="margin-top: 16px;">
+        <label class="field">
           <span class="field-label">Notes</span>
           <textarea class="input" name="notes" id="notes" rows="2" placeholder="Optional message shown on the invoice"></textarea>
         </label>
       </section>
-      
+
       <!-- SECTION 4: Additional Items -->
       <section class="card card-items">
         <div class="card-head">

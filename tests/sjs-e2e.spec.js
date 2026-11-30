@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { setPeriod, setDayState } = require('./helpers/invoice-period');
 
 test.describe('SJS End-to-End Flow', () => {
   // Tests use storageState from auth.setup.js - already authenticated as rep
@@ -23,23 +24,23 @@ test.describe('SJS End-to-End Flow', () => {
     await expect(page).toHaveURL(/\/invoices\/\d+/);
   });
 
-  test('SJS invoice Mon-Fri wage calculation = $833.33', async ({ page }) => {
+  test('SJS invoice full-week wage calculation = $1,000', async ({ page }) => {
     await page.goto('/invoices/new');
     await page.click('.company-option[data-template="sjs"]');
+    await setPeriod(page, '2026-08-24', '2026-08-29');
     
-    await page.click('#select-mon-fri');
-    
-    // Expected five-day total: $1,000 × 5/6 = $833.33.
-    await expect(page.locator('#calc-total')).toContainText('$833.33');
+    await page.click('#select-full-week');
+    await expect(page.locator('#calc-total')).toContainText('$1,000.00');
   });
 
-  test('SJS invoice Mon-Fri plus a Saturday half day = $916.67', async ({ page }) => {
+  test('SJS invoice can subtract a weekday from the full week', async ({ page }) => {
     await page.goto('/invoices/new');
     await page.click('.company-option[data-template="sjs"]');
     
-    await page.locator('#select-mon-sat').click();
-    
-    await expect(page.locator('#calc-total')).toContainText('$916.67');
+    await setPeriod(page, '2026-08-24', '2026-08-29');
+    await expect(page.locator('#calc-total')).toContainText('$1,000.00');
+    await setDayState(page, '2026-08-28', 'off');
+    await expect(page.locator('#calc-total')).toContainText('$820.00');
   });
 
   test('SJS invoice save draft and reload', async ({ page }) => {

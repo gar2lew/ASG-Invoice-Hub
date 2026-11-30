@@ -58,14 +58,14 @@ test.describe('Admin Login with override123', () => {
       await page.goto('/invoices/new');
       await page.waitForTimeout(1000);
 
-      // Check if we can see the week_start input
-      const weekStartVisible = await page.locator('#week_start').isVisible();
+      // Check if we can see the work period first-day input
+      const weekStartVisible = await page.locator('#period_from').isVisible();
       console.log('Week start input visible:', weekStartVisible);
 
       if (weekStartVisible) {
         // Try to fill it
-        await page.fill('#week_start', '2026-08-24');
-        console.log('Successfully filled week_start input');
+        await page.fill('#period_from', '2026-08-24');
+        console.log('Successfully filled work period first-day input');
       }
     } else {
       // Login failed, get the error message

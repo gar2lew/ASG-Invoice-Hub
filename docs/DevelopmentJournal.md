@@ -3,6 +3,27 @@
 Purpose: This journal documents meaningful sprints, changes, and decisions for the REP Invoice System.
 Each entry should include: Date, Sprint/Version, Objective, Files Changed, Root Cause/Reason, Implementation Summary, Validation, Problems Found, Problems Remaining, Next Recommended Sprint.
 
+## Sprint - 2026-10-14
+
+Sprint: Australian date entry for invoice week start
+Objective: Make the invoice week-start date readable and editable in DD/MM/YYYY format alongside the native calendar control.
+Files Changed:
+- views/new-invoice.ejs
+- public/js/invoice-form.js
+- public/css/invoice-builder.css
+- tests/shared-week.spec.js
+- docs/DevelopmentJournal.md
+Root Cause/Reason: Native date input display is controlled by the browser and device locale, so the application could not guarantee an Australian date display.
+Implementation Summary: Added an explicit DD/MM/YYYY text input synchronized with the existing native calendar and ISO date value. Text entry validates real calendar dates; date labels and invoice calculations continue to use the shared ISO date state.
+Validation:
+- node --check public/js/invoice-form.js — passed.
+- node --check tests/shared-week.spec.js — passed.
+- git diff --check — passed.
+- Smoke and browser tests — pending.
+Problems Found: Native calendar popup formatting remains controlled by browser/device locale; the adjacent field guarantees the displayed and entered Australian format.
+Problems Remaining: Smoke/browser regression checks and visual layout verification remain.
+Next Recommended Sprint: Run the invoice creation browser checks in an environment with the configured Chromium runtime.
+
 ## Initial Entry - 2026-08-27
 
 Sprint: Documentation and Development-Governance
@@ -185,3 +206,70 @@ Validation:
 Problems Found: Existing browser tests expected pre-save PDF downloads, an explicit add-wages button, and visible optional inputs; those assertions were migrated to the saved-invoice flow.
 Problems Remaining: Playwright UI/PDF assertions and desktop/mobile visual inspection remain unverified because browser runtime access is unavailable in this environment.
 Next Recommended Sprint: Run the focused Playwright and responsive UI checks in an environment with the configured Chromium browser and localhost E2E server access.
+
+## 17-11-2026 — Rep self-registration with full profile
+
+Objective: reps missing from the sign-in list can create their own account, entering full details.
+Files Changed:
+- routes/auth.js
+- views/signup.ejs
+- views/login.ejs
+Root Cause/Reason: /signup existed but collected only name, email, ABN and PIN, and was not linked prominently from the rep list.
+Implementation Summary: Signup requires name, email, phone, ABN, bank name, BSB, account number, PIN and PIN confirmation; values persist on validation errors. Accounts are created via db.createRepUser (active rep, same fields as admin create-rep) and the new rep is signed in to the dashboard. Sign-in page has a "Not on the list? Create your rep account" link.
+Validation:
+- `npm test` — PASS (no FAIL lines).
+- `node --check routes/auth.js` — PASS; EJS compile of signup.ejs and login.ejs — PASS.
+- In-process HTTP check on pg-mem: missing field, short PIN, PIN mismatch and duplicate name rejected; valid signup returns 302 to / with session cookie and new rep appears in getReps — PASS.
+Problems Found: none in scope.
+Problems Remaining: Browser/Playwright and responsive visual check of the signup page not run.
+Next Recommended Sprint: Add a Playwright spec for self-registration once a browser runtime is available.
+
+## 17-11-2026 — Work period invoice entry (From/To + worked days)
+
+Objective: rep enters a work period and marks each day Off / Half / Worked; invoice wage line and total follow automatically using the existing rate calculation.
+Files Changed:
+- views/new-invoice.ejs (Work period card with First/Last day pickers and day list; separate Dates tiles and Saturday block removed)
+- public/js/invoice-form.js (period state keyed by ISO date; day list rendering; onPeriodChange; edit restore rebuilds period from saved wage details)
+- public/css/invoice-builder.css (period fields, error and day-list rules)
+Root Cause/Reason: Entry used a fixed Mon–Sat grid, a separate Saturday control, a week-start field and a second date-tile section, which needed training to follow.
+Implementation Summary: Default period is Monday to Saturday of the issue date. Mon–Fri default to Worked, Sat/Sun default to Off. Rate calc unchanged (1000/6 per full day, half of that for Half). Wage line description is "Wages/Retainer - DD/MM/YYYY - DD/MM/YYYY". Period is limited to 31 days; reversed or over-long periods show an error and clear the wage line. No server, schema or PDF change.
+Validation:
+- `npm test` — PASS (0 FAIL lines).
+- `node --check` on invoice-form.js and routes/auth.js — PASS; EJS compile of new-invoice, signup, login — PASS.
+- Browser run against pg-mem server (scratch harness, not committed): defaults Mon–Fri worked = $833.33; Sat Half = $916.67; Mon Off = $750.00; reversed range and 35-day range show error and no wage line; save creates draft with the expected wage lines and total; edit reopens with the same states and total — PASS.
+- Mobile width 375px: two-column day list, no horizontal overflow — PASS.
+Problems Found: Edit restore cannot recover an off day before the first worked day or after the last one, because saved invoices store only worked days. Re-saving an edited invoice can narrow its period description.
+Problems Remaining: Playwright specs still target the removed Mon–Sat controls and week_start field (see list in next sprint). Not run: E2E suite (no browser runtime in this environment).
+Next Recommended Sprint: Update the affected Playwright specs to the From/To day-list flow and run them against the E2E server.
+
+## 17-11-2026 — Invoice save fix and invoice-creator trim
+
+Objective: fix failing invoice saves (duplicate invoice number on second save) and remove invoice-creator options not needed for routine rep invoicing.
+Root cause: `POST /api/invoices` hard-coded `invoice_number_manual_override: true`, so every create checked the page's suggested number (the rep's next number, which is not advanced until the server allocates). The second save of a session collided with the first and failed.
+Files Changed:
+- routes/invoices.js (create route: server always allocates the number; manual number and continue-numbering inputs ignored)
+- views/new-invoice.ejs (removed "More options": manual invoice number and continue-numbering; accounts email now visible)
+- tests/edit-route.spec.js, invoice-journey.spec.js, pdf-download.spec.js, template-coverage.spec.js, shared-week.spec.js, wage-persistence.spec.js and others (selectors and expectations for the trimmed form)
+Implementation Summary: Numbers are assigned by the per-rep sequence on create. Draft edits keep the saved number (update path unchanged). db.js manual-override branches are left in place but no longer reachable from the create UI.
+Validation:
+- Two sequential saves in one session return 200 with INV-0001 then INV-0002 (pre-fix: 500 on the second save).
+- `npm test` — smoke suite passes.
+- Full E2E before the last spec fixes: 113 passed, 5 failed (1 scratch spec, 4 selector issues since fixed). Targeted re-run after fixes: edit-route and template-coverage pass.
+Problems Found: tests/debug-download.spec.js (untracked) references removed controls (#week_start, #calc-add, #submit-download) and fails.
+Problems Remaining: manual-override code in src/db.js is dead for create; candidate for removal (needs its own sprint, touches duplicate-invoice prevention).
+Next Recommended Sprint: decide on debug-download.spec.js; then full E2E run to confirm all green.
+
+## 30-11-2026 — Simplify full-week wage selection
+
+Objective: make a complete Monday–Saturday work week total $1,000 and let reps subtract days not worked.
+Files Changed:
+- views/new-invoice.ejs, public/js/invoice-form.js, public/css/invoice-builder.css
+- tests/helpers/invoice-period.js, tests/shared-week.spec.js, tests/saturday-halfday.spec.js, tests/sjs-e2e.spec.js, tests/wage-description.spec.js, tests/wage-persistence.spec.js, tests/invoice-journey.spec.js, tests/pdf-download.spec.js
+Implementation Summary: Monday–Friday are $180 per full day, and Saturday is a $100 half day. The full week is preselected; day controls remove/restore a day's standard amount, and a full-week action restores the $1,000 selection. Wage details and persistence tests now assert the updated amounts.
+Validation:
+- `npm test` — PASS.
+- Full Playwright suite — PASS.
+- Focused invoice, wage, PDF and SJS Playwright suites — PASS.
+Problems Found: none in the validated scope.
+Problems Remaining: none recorded.
+Next Recommended Sprint: none.

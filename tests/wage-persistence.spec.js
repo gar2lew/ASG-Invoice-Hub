@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { setPeriod, setDayState, expectTotal } = require('./helpers/invoice-period');
 
 test.describe('Wage Detail Persistence', () => {
   test.beforeEach(async ({ page }) => {
@@ -20,31 +21,17 @@ test.describe('Wage Detail Persistence', () => {
       state: 'attached',
       timeout: 5000
     });
+    await setPeriod(page, '2026-08-24', '2026-08-29');
+    await expect(page.locator('#calc-days-standard .weekday')).toHaveCount(6);
   });
 
-  async function setDayState(page, day, state) {
-    const isSat = day === 'Sat';
-    const sel = isSat
-      ? `.saturday-controls .day-btn[data-state="${state}"]`
-      : `.weekday[data-day="${day}"] .day-btn[data-state="${state}"]`;
-    const btn = page.locator(sel);
-    await btn.click();
-    await page.waitForTimeout(50);
-  }
-
   test('wage details persist when saving and reopening invoice', async ({ page }) => {
-    // Clear week first
     await page.locator('#clear-week').click();
-    await page.waitForTimeout(100);
 
-    await page.fill('#week_start', '2026-08-24');
-    await page.waitForTimeout(100);
-
-    // Select Mon, Wed (full), Sat (half)
-    await setDayState(page, 'Mon', 'full');
-    await setDayState(page, 'Wed', 'full');
-    await setDayState(page, 'Sat', 'half');
-    await page.waitForTimeout(100);
+    // Mon, Wed (full), Sat (half)
+    await setDayState(page, '2026-08-24', 'full');
+    await setDayState(page, '2026-08-26', 'full');
+    await setDayState(page, '2026-08-29', 'half');
 
     await page.fill('#customer_name', 'Persistence Test Customer');
     await page.fill('#customer_address', '123 Persistence Street');
@@ -54,16 +41,16 @@ test.describe('Wage Detail Persistence', () => {
     await expect(wageRow).toBeVisible({ timeout: 5000 });
 
     const primaryDesc = await wageRow.locator('input[name="item_description"]').inputValue();
-    expect(primaryDesc).toMatch(/Wages\/Retainer - Week of \d{2}-\d{2} [A-Za-z]{3} \d{4}/);
+    expect(primaryDesc).toBe('Wages/Retainer - 24/08/2026 - 29/08/2026');
     expect(primaryDesc).not.toContain('$');
 
     const detailsRow = page.locator('.wage-details').first();
     await expect(detailsRow).toBeVisible({ timeout: 5000 });
 
     const detailsText = await detailsRow.textContent();
-    expect(detailsText).toContain('Mon - 24/08/2026 - Full day - $166.67');
-    expect(detailsText).toContain('Wed - 26/08/2026 - Full day - $166.67');
-    expect(detailsText).toContain('Sat - 29/08/2026 - Half day - $83.33');
+    expect(detailsText).toContain('Mon - 24/08/2026 - Full day - $180.00');
+    expect(detailsText).toContain('Wed - 26/08/2026 - Full day - $180.00');
+    expect(detailsText).toContain('Sat - 29/08/2026 - Half day - $100.00');
 
     expect(detailsText).not.toContain('Tue');
     expect(detailsText).not.toContain('Thu');
@@ -71,18 +58,9 @@ test.describe('Wage Detail Persistence', () => {
 
     // Save the invoice
     await page.click('#submit-draft');
-    await page.waitForTimeout(1000);
-
     await page.waitForURL(/\/invoices\/\d+/);
 
-    const invoiceUrl = page.url();
-    const invoiceIdMatch = invoiceUrl.match(/\/invoices\/(\d+)/);
-    expect(invoiceIdMatch).toBeTruthy();
-    const invoiceId = invoiceIdMatch[1];
-
-    const invoiceItemsTable = page.locator('table.table tbody tr');
-    const rowsCount = await invoiceItemsTable.count();
-    expect(rowsCount).toBeGreaterThan(0);
+    const invoiceId = page.url().match(/\/invoices\/(\d+)/)[1];
 
     const wageRowView = page.locator('table.table tbody tr').filter({ hasText: 'Wages/Retainer' });
     await expect(wageRowView.first()).toBeVisible({ timeout: 5000 });
@@ -90,7 +68,6 @@ test.describe('Wage Detail Persistence', () => {
     // Navigate back to edit
     await page.goto(`/invoices/${invoiceId}/edit`);
     await page.waitForSelector('form#invoice-form', { state: 'attached', timeout: 5000 });
-
     await page.waitForFunction(
       () => document.querySelectorAll('[data-line-item-type="wages"]').length > 0,
       { timeout: 10000 }
@@ -99,60 +76,52 @@ test.describe('Wage Detail Persistence', () => {
     const restoredWageRow = page.locator('[data-line-item-type="wages"]').first();
     await expect(restoredWageRow).toBeVisible({ timeout: 5000 });
 
+    // The period is rebuilt from the saved worked days: Mon 24/08 to Sat 29/08.
+    await expect(page.locator('#period_from_display')).toHaveValue('24/08/2026');
+    await expect(page.locator('#period_to_display')).toHaveValue('29/08/2026');
+    await expect(page.locator('#calc-days-standard .weekday[data-date="2026-08-25"] .day-btn-active')).toHaveAttribute('data-state', 'off');
+
     const restoredPrimaryDesc = await restoredWageRow.locator('input[name="item_description"]').inputValue();
-    expect(restoredPrimaryDesc).toMatch(/Wages\/Retainer - Week of \d{2}-\d{2} [A-Za-z]{3} \d{4}/);
+    expect(restoredPrimaryDesc).toBe('Wages/Retainer - 24/08/2026 - 29/08/2026');
     expect(restoredPrimaryDesc).not.toContain('$');
 
-    const restoredDetailsRow = page.locator('.wage-details').first();
-    await expect(restoredDetailsRow).toBeVisible({ timeout: 5000 });
-
-    const restoredDetailsText = await restoredDetailsRow.textContent();
-    expect(restoredDetailsText).toContain('Mon - 24/08/2026 - Full day - $166.67');
-    expect(restoredDetailsText).toContain('Wed - 26/08/2026 - Full day - $166.67');
-    expect(restoredDetailsText).toContain('Sat - 29/08/2026 - Half day - $83.33');
+    const restoredDetailsText = await page.locator('.wage-details').first().textContent();
+    expect(restoredDetailsText).toContain('Mon - 24/08/2026 - Full day - $180.00');
+    expect(restoredDetailsText).toContain('Wed - 26/08/2026 - Full day - $180.00');
+    expect(restoredDetailsText).toContain('Sat - 29/08/2026 - Half day - $100.00');
 
     expect(restoredDetailsText).not.toContain('Tue');
     expect(restoredDetailsText).not.toContain('Thu');
     expect(restoredDetailsText).not.toContain('Fri');
+    expect(page._jsErrors.filter(message => message.startsWith('PAGE ERROR:'))).toEqual([]);
   });
 
-  test('ordinary line items without details still work', async ({ page }) => {
-    // Clear week first
+  test('clearing all days leaves no wage line and a zero total', async ({ page }) => {
     await page.locator('#clear-week').click();
-    await page.waitForTimeout(100);
 
     await page.fill('#customer_name', 'Ordinary Line Test');
     await page.fill('#customer_address', '456 Ordinary Ave');
     await page.fill('#notes', 'Test ordinary line');
 
-    expect(page._jsErrors.length).toBe(0);
+    await expect(page.locator('[data-line-item-type="wages"]')).toHaveCount(0);
+    await expectTotal(page, '$0.00');
+    expect(page._jsErrors.filter(message => message.startsWith('PAGE ERROR:'))).toEqual([]);
   });
 
-  test('half-day state persists after save and reload', async ({ page }) => {
-    // Clear week first
+  test('Saturday half-day state persists after save and reload', async ({ page }) => {
     await page.locator('#clear-week').click();
-    await page.waitForTimeout(100);
-
-    await page.fill('#week_start', '2026-08-24');
-    await page.waitForTimeout(100);
-
-    // Select Mon Half, Tue Full, Sat Half
-    await setDayState(page, 'Mon', 'half');
-    await setDayState(page, 'Tue', 'full');
-    await setDayState(page, 'Sat', 'half');
-    await page.waitForTimeout(100);
+    // Mon and Tue full, Sat half.
+    await setDayState(page, '2026-08-24', 'full');
+    await setDayState(page, '2026-08-25', 'full');
 
     await page.fill('#customer_name', 'Half Day Persistence Test');
-    // One full day and two half days equal two sixths of $1,000.
-    expect(await page.locator('#calc-total').textContent()).toContain('333.33');
+    await setDayState(page, '2026-08-29', 'half');
+    await expectTotal(page, '$460.00');
 
     // Save
     await page.click('#submit-draft');
-    await page.waitForTimeout(1000);
     await page.waitForURL(/\/invoices\/\d+/);
-
-    const invoiceUrl = page.url();
-    const invoiceId = invoiceUrl.match(/\/invoices\/(\d+)/)[1];
+    const invoiceId = page.url().match(/\/invoices\/(\d+)/)[1];
 
     // Reload for editing
     await page.goto(`/invoices/${invoiceId}/edit`);
@@ -164,12 +133,10 @@ test.describe('Wage Detail Persistence', () => {
 
     // Verify the total is preserved
     const wageRow = page.locator('[data-line-item-type="wages"]').first();
-    const rate = await wageRow.locator('input[name="item_rate"]').inputValue();
-    expect(rate).toBe('333.33');
+    await expect(wageRow.locator('input[name="item_rate"]')).toHaveValue('460');
 
     // Verify details show half/full labels
-    const detailsRow = page.locator('.wage-details').first();
-    const detailsText = await detailsRow.textContent();
+    const detailsText = await page.locator('.wage-details').first().textContent();
     expect(detailsText).toContain('Half day');
     expect(detailsText).toContain('Full day');
   });

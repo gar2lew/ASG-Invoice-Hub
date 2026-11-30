@@ -28,23 +28,39 @@
       <form method="post" action="/signup" class="stack">
         <label class="field">
           <span class="field-label">Full name <em>*</em></span>
-          <input class="input" type="text" name="name" required autofocus placeholder="e.g. John Smith">
+          <input class="input" type="text" name="name" required autofocus placeholder="e.g. John Smith" value="<%= values.name || '' %>">
         </label>
         <label class="field">
-          <span class="field-label">Email</span>
-          <input class="input" type="email" name="email" placeholder="john@example.com">
+          <span class="field-label">Email <em>*</em></span>
+          <input class="input" type="email" name="email" required placeholder="john@example.com" value="<%= values.email || '' %>">
         </label>
         <label class="field">
-          <span class="field-label">ABN</span>
-          <input class="input" type="text" name="abn" placeholder="e.g. 51 824 753 556">
+          <span class="field-label">Phone <em>*</em></span>
+          <input class="input" type="tel" name="phone" required placeholder="e.g. 0400 000 000" value="<%= values.phone || '' %>">
+        </label>
+        <label class="field">
+          <span class="field-label">ABN <em>*</em></span>
+          <input class="input" type="text" name="abn" required placeholder="e.g. 51 824 753 556" value="<%= values.abn || '' %>">
+        </label>
+        <label class="field">
+          <span class="field-label">Bank name <em>*</em></span>
+          <input class="input" type="text" name="bank_name" required placeholder="e.g. Commonwealth Bank" value="<%= values.bank_name || '' %>">
+        </label>
+        <label class="field">
+          <span class="field-label">BSB <em>*</em></span>
+          <input class="input" type="text" name="bank_bsb" required inputmode="numeric" placeholder="e.g. 064-000" value="<%= values.bank_bsb || '' %>">
+        </label>
+        <label class="field">
+          <span class="field-label">Account number <em>*</em></span>
+          <input class="input" type="text" name="bank_account" required inputmode="numeric" placeholder="Account number" value="<%= values.bank_account || '' %>">
         </label>
         <label class="field">
           <span class="field-label">PIN <em>*</em></span>
-          <input class="input" type="password" name="pin" inputmode="numeric" pattern="\d{4}" maxlength="4" placeholder="4-digit PIN" required autocomplete="off">
+          <input class="input" type="password" name="pin" inputmode="numeric" pattern="\d{4}" maxlength="4" placeholder="4-digit PIN" required autocomplete="new-password">
         </label>
         <label class="field">
           <span class="field-label">Confirm PIN <em>*</em></span>
-          <input class="input" type="password" name="pin_confirm" inputmode="numeric" pattern="\d{4}" maxlength="4" placeholder="Repeat your PIN" required autocomplete="off">
+          <input class="input" type="password" name="pin_confirm" inputmode="numeric" pattern="\d{4}" maxlength="4" placeholder="Repeat your PIN" required autocomplete="new-password">
         </label>
         <button class="btn btn-accent btn-block" type="submit">Create account</button>
       </form>

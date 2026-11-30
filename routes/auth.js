@@ -64,58 +64,60 @@ router.post('/login', async (req, res, next) => {
   }
 });
 
+const SIGNUP_FIELDS = ['name', 'email', 'phone', 'abn', 'bank_name', 'bank_bsb', 'bank_account'];
+const SIGNUP_LABELS = {
+  name: 'Full name',
+  email: 'Email',
+  phone: 'Phone',
+  abn: 'ABN',
+  bank_name: 'Bank name',
+  bank_bsb: 'BSB',
+  bank_account: 'Account number',
+};
+
+function renderSignup(res, status, error, values = {}) {
+  return res.status(status).render('signup', { title: 'Create account', flash: null, error, values });
+}
+
 router.get('/signup', async (req, res) => {
   if (req.session.userId) return res.redirect('/');
   const flashMsg = req.session.flash || null;
   req.session.flash = null;
-  res.render('signup', { title: 'Create account', flash: flashMsg, error: null });
+  res.render('signup', { title: 'Create account', flash: flashMsg, error: null, values: {} });
 });
 
 router.post('/signup', async (req, res, next) => {
   try {
-    const { name, email, abn, pin, pin_confirm } = req.body || {};
-    const cleanName = String(name || '').trim();
-    const cleanEmail = String(email || '').trim();
-    const cleanAbn = String(abn || '').trim();
-    const cleanPin = String(pin || '').trim();
-    const cleanPinConfirm = String(pin_confirm || '').trim();
+    const body = req.body || {};
+    const values = {};
+    for (const field of SIGNUP_FIELDS) values[field] = String(body[field] || '').trim();
+    const cleanPin = String(body.pin || '').trim();
+    const cleanPinConfirm = String(body.pin_confirm || '').trim();
 
-    if (!cleanName || !cleanPin) {
-      return res.status(400).render('signup', {
-        title: 'Create account', flash: null, error: 'Name and PIN are required.',
-      });
+    const missing = SIGNUP_FIELDS.filter((field) => !values[field]);
+    if (missing.length || !cleanPin) {
+      const labels = [...missing.map((field) => SIGNUP_LABELS[field]), ...(cleanPin ? [] : ['PIN'])];
+      return renderSignup(res, 400, `Please complete: ${labels.join(', ')}.`, values);
     }
     if (!/^\d{4}$/.test(cleanPin)) {
-      return res.status(400).render('signup', {
-        title: 'Create account', flash: null, error: 'PIN must be exactly 4 digits.',
-      });
+      return renderSignup(res, 400, 'PIN must be exactly 4 digits.', values);
     }
     if (cleanPin !== cleanPinConfirm) {
-      return res.status(400).render('signup', {
-        title: 'Create account', flash: null, error: 'PINs do not match.',
-      });
+      return renderSignup(res, 400, 'PINs do not match.', values);
     }
 
-    const username = cleanName.toLowerCase().replace(/\s+/g, '.');
+    const username = values.name.toLowerCase().replace(/\s+/g, '.');
     const existing = await db.getUserByUsername(username);
     if (existing) {
-      return res.status(400).render('signup', {
-        title: 'Create account', flash: null, error: 'An account with that name already exists.',
-      });
+      return renderSignup(res, 400, 'An account with that name already exists. Sign in instead, or use your full name as registered.', values);
     }
 
-    await db.createUser({
-      username,
-      password: cleanPin,
-      name: cleanName,
-      email: cleanEmail,
-      abn: cleanAbn,
-      pin: cleanPin,
-      role: 'rep',
-    });
+    await db.createRepUser({ ...values, pin: cleanPin });
 
-    req.session.flash = { type: 'success', text: 'Account created! You can now sign in.' };
-    res.redirect('/login');
+    // Sign the new rep straight in so they land on the dashboard.
+    const user = await db.getUserByUsername(username);
+    req.session.userId = user.id;
+    res.redirect('/');
   } catch (err) {
     next(err);
   }

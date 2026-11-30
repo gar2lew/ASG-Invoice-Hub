@@ -284,6 +284,43 @@
   margin-top: var(--space-md);
 }
 
+.week-start-field .date-input-wrapper {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-sm);
+}
+
+.week-start-field input {
+  min-width: 0;
+  width: 100%;
+}
+
+/* Work period: first/last day pickers and the day list */
+.period-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-md);
+}
+
+.period-error {
+  margin: var(--space-sm) 0 0;
+  color: var(--danger);
+  font-size: 0.9rem;
+}
+
+.period-error[hidden] {
+  display: none;
+}
+
+.period-summary {
+  margin: var(--space-sm) 0 var(--space-md);
+  color: var(--muted);
+}
+
+.weekdays.day-list {
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+}
+
 /* Quick actions */
 .quick-actions {
   display: flex;

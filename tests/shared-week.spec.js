@@ -1,6 +1,15 @@
 const { test, expect } = require('@playwright/test');
+const { setPeriod, dayRow, setDayState, getDayState, expectTotal } = require('./helpers/invoice-period');
 
-test.describe('Shared Week State', () => {
+// Work period used by most tests: Mon 24/08/2026 to Sat 29/08/2026.
+const MON = '2026-08-24';
+const TUE = '2026-08-25';
+const WED = '2026-08-26';
+const THU = '2026-08-27';
+const FRI = '2026-08-28';
+const SAT = '2026-08-29';
+
+test.describe('Work period and day selection', () => {
   test.beforeEach(async ({ page }) => {
     const errors = [];
     const consoleMessages = [];
@@ -16,278 +25,141 @@ test.describe('Shared Week State', () => {
     page._jsErrors = errors;
     page._consoleMessages = consoleMessages;
     await page.goto('/invoices/new');
-    await page.waitForSelector('form#invoice-form', {
-      state: 'attached',
-      timeout: 5000
-    });
+    await page.waitForSelector('form#invoice-form', { state: 'attached', timeout: 5000 });
+    await setPeriod(page, MON, SAT);
+    await expect(page.locator('#calc-days-standard .weekday')).toHaveCount(6);
   });
 
-  async function setDayState(page, day, state) {
-    const isSat = day === 'Sat';
-    const sel = isSat
-      ? `.saturday-controls .day-btn[data-state="${state}"]`
-      : `.weekday[data-day="${day}"] .day-btn[data-state="${state}"]`;
-    const btn = page.locator(sel);
-    await btn.click();
-    await page.waitForTimeout(50);
-  }
+  test('Period dates populate the day list and summary', async ({ page }) => {
+    expect(page._jsErrors.filter(message => message.startsWith('PAGE ERROR:'))).toEqual([]);
 
-  async function getDayState(page, day) {
-    const isSat = day === 'Sat';
-    const sel = isSat
-      ? `.saturday-controls .day-btn-active`
-      : `.weekday[data-day="${day}"] .day-btn-active`;
-    const activeBtn = page.locator(sel);
-    return await activeBtn.getAttribute('data-state');
-  }
+    await expect(page.locator('#period_from_display')).toHaveValue('24/08/2026');
+    await expect(page.locator('#period_to_display')).toHaveValue('29/08/2026');
+    await expect(page.locator('#calc-week-range')).toHaveText('24/08/2026 - 29/08/2026');
 
-  test('Week date populates both widgets', async ({ page }) => {
-    const errors = page._jsErrors;
-    if (errors.length > 0) {
-      throw new Error(`JavaScript errors detected: ${errors.join('; ')}`);
-    }
+    await expect(dayRow(page, MON).locator('.weekday-date')).toHaveText('24/08/2026');
+    await expect(dayRow(page, TUE).locator('.weekday-date')).toHaveText('25/08/2026');
+    await expect(dayRow(page, WED).locator('.weekday-date')).toHaveText('26/08/2026');
+    await expect(dayRow(page, THU).locator('.weekday-date')).toHaveText('27/08/2026');
+    await expect(dayRow(page, FRI).locator('.weekday-date')).toHaveText('28/08/2026');
+    await expect(dayRow(page, SAT).locator('.weekday-date')).toHaveText('29/08/2026');
 
-    await page.fill('#week_start', '2026-08-24');
-    await page.waitForTimeout(100);
-
-    await expect(page).toHaveURL(/\/invoices\/new/);
-
-    const weekHeader = await page.textContent('#calc-week-range');
-    console.log(`Week header content: '${weekHeader}'`);
-
-    const weekStartValue = await page.inputValue('#week_start');
-    console.log(`Week start value: '${weekStartValue}'`);
-
-    expect(weekHeader).toBe('Week of 24/08/2026 - 29/08/2026');
-
-    const checkDate = async (name, expected) => {
-      const val = await page.inputValue(name);
-      console.log(`${name}: '${val}' (expected: '${expected}')`);
-      expect(val).toBe(expected);
-    };
-
-    await checkDate('[name="date_Mon"]', '2026-08-24');
-    await checkDate('[name="date_Tue"]', '2026-08-25');
-    await checkDate('[name="date_Wed"]', '2026-08-26');
-    await checkDate('[name="date_Thu"]', '2026-08-27');
-    await checkDate('[name="date_Fri"]', '2026-08-28');
-
-    const pageErrors = page._jsErrors;
-    expect(pageErrors).toEqual([]);
+    expect(page._jsErrors.filter(message => message.startsWith('PAGE ERROR:'))).toEqual([]);
   });
 
-  test('Toggle in Wage Calculator updates Dates & Notes', async ({ page }) => {
-    await page.fill('#week_start', '2026-08-24');
-    await page.waitForTimeout(100);
+  test('DD/MM/YYYY first-day entry updates the calendar and period', async ({ page }) => {
+    await page.fill('#period_from_display', '17/08/2026');
+    await page.locator('#period_from_display').dispatchEvent('change');
 
-    // Clear all days first
+    await expect(page.locator('#period_from')).toHaveValue('2026-08-17');
+    await expect(page.locator('#calc-week-range')).toHaveText('17/08/2026 - 29/08/2026');
+    await expect(dayRow(page, '2026-08-17').locator('.weekday-date')).toHaveText('17/08/2026');
+  });
+
+  test('DD/MM/YYYY entry rejects impossible dates', async ({ page }) => {
+    await page.fill('#period_from_display', '31/02/2026');
+    await page.locator('#period_from_display').dispatchEvent('change');
+
+    await expect(page.locator('#period_from_display')).toHaveJSProperty('validationMessage', 'Enter a valid date in DD/MM/YYYY format.');
+    await expect(page.locator('#period_from')).not.toHaveValue('2026-02-31');
+  });
+
+  test('A last day before the first day shows an error and no wage line', async ({ page }) => {
+    await setPeriod(page, MON, '2026-08-20');
+    await expect(page.locator('#period-error')).toBeVisible();
+    await expect(page.locator('#period-error')).toHaveText('The last day must be on or after the first day.');
+    await expect(page.locator('[data-line-item-type="wages"]')).toHaveCount(0);
+  });
+
+  test('Periods longer than 31 days show an error and no wage line', async ({ page }) => {
+    await setPeriod(page, MON, '2026-09-30');
+    await expect(page.locator('#period-error')).toHaveText('A work period can be up to 31 days.');
+    await expect(page.locator('[data-line-item-type="wages"]')).toHaveCount(0);
+  });
+
+  test('Selecting one worked day updates the total and breakdown', async ({ page }) => {
     await page.locator('#clear-week').click();
-    await page.waitForTimeout(100);
+    await setDayState(page, MON, 'full');
 
-    // Select Monday Full in Wage Calculator
-    await setDayState(page, 'Mon', 'full');
-    await page.waitForTimeout(100);
-
-    const monState = await getDayState(page, 'Mon');
-    expect(monState).toBe('full');
-
-    const tueState = await getDayState(page, 'Tue');
-    expect(tueState).toBe('off');
-
-    const totalText = await page.textContent('#calc-total');
-    expect(totalText).toBe('$166.67');
+    expect(await getDayState(page, MON)).toBe('full');
+    expect(await getDayState(page, TUE)).toBe('off');
+    await expectTotal(page, '$180.00');
 
     const breakdown = await page.textContent('#calc-breakdown');
     expect(breakdown).toContain('Mon');
     expect(breakdown).not.toContain('Tue');
 
-    expect(page._jsErrors).toEqual([]);
+    expect(page._jsErrors.filter(message => message.startsWith('PAGE ERROR:'))).toEqual([]);
   });
 
-  test('Toggle in Dates & Notes updates Wage Calculator', async ({ page }) => {
-    await page.fill('#week_start', '2026-08-24');
-    await page.waitForTimeout(100);
-
-    // Clear all days first
+  test('Marking a day off removes it from total and breakdown', async ({ page }) => {
     await page.locator('#clear-week').click();
-    await page.waitForTimeout(100);
+    await setDayState(page, MON, 'full');
+    await setDayState(page, WED, 'full');
+    await setDayState(page, FRI, 'full');
+    await expectTotal(page, '$540.00');
 
-    // Click Wednesday tile in Dates & Notes (cycles off -> full)
-    await page.locator('#wage-days .wage-day-tile[data-day="Wed"]').click();
-    await page.waitForTimeout(100);
+    await setDayState(page, WED, 'off');
 
-    const wedState = await getDayState(page, 'Wed');
-    expect(wedState).toBe('full');
-
-    const totalText = await page.textContent('#calc-total');
-    expect(totalText).toBe('$166.67');
-
-    const breakdown = await page.textContent('#calc-breakdown');
-    expect(breakdown).toContain('Wed');
-    expect(breakdown).not.toContain('Tue');
-
-    expect(page._jsErrors).toEqual([]);
-  });
-
-  test('Untoggling synchronises both widgets', async ({ page }) => {
-    await page.fill('#week_start', '2026-08-24');
-    await page.waitForTimeout(100);
-
-    // Clear all days first
-    await page.locator('#clear-week').click();
-    await page.waitForTimeout(100);
-
-    // Select Mon, Wed, Fri in Wage Calculator
-    await setDayState(page, 'Mon', 'full');
-    await setDayState(page, 'Wed', 'full');
-    await setDayState(page, 'Fri', 'full');
-    await page.waitForTimeout(100);
-
-    // Untoggle Wednesday from Dates & Notes (click once to cycle to half, again to off)
-    await page.locator('#wage-days .wage-day-tile[data-day="Wed"]').click();
-    await page.waitForTimeout(50);
-    await page.locator('#wage-days .wage-day-tile[data-day="Wed"]').click();
-    await page.waitForTimeout(100);
-
-    const wedState = await getDayState(page, 'Wed');
-    expect(wedState).toBe('off');
-
-    const monState = await getDayState(page, 'Mon');
-    expect(monState).toBe('full');
-
-    const friState = await getDayState(page, 'Fri');
-    expect(friState).toBe('full');
-
-    const totalText = await page.textContent('#calc-total');
-    expect(totalText).toBe('$333.33');
+    expect(await getDayState(page, WED)).toBe('off');
+    expect(await getDayState(page, MON)).toBe('full');
+    expect(await getDayState(page, FRI)).toBe('full');
+    await expectTotal(page, '$360.00');
 
     const breakdown = await page.textContent('#calc-breakdown');
     expect(breakdown).toContain('Mon');
     expect(breakdown).toContain('Fri');
-    expect(breakdown).not.toContain('Wed:');
     expect(breakdown).not.toContain('Wed');
 
-    expect(page._jsErrors).toEqual([]);
+    expect(page._jsErrors.filter(message => message.startsWith('PAGE ERROR:'))).toEqual([]);
   });
 
-  test('Complete three-day wage calculation', async ({ page }) => {
-    await page.fill('#week_start', '2026-08-24');
-    await page.waitForTimeout(100);
-
-    // Clear all days first
+  test('Selected days synchronise directly to one wage line', async ({ page }) => {
     await page.locator('#clear-week').click();
-    await page.waitForTimeout(100);
+    await setDayState(page, MON, 'full');
+    await setDayState(page, WED, 'full');
+    await setDayState(page, FRI, 'full');
 
-    // Select Mon, Wed, Fri using Wage Calculator
-    await setDayState(page, 'Mon', 'full');
-    await setDayState(page, 'Wed', 'full');
-    await setDayState(page, 'Fri', 'full');
-    await page.waitForTimeout(100);
-
-    const totalText = await page.textContent('#calc-total');
-    expect(totalText).toBe('$500.00');
-
-    const breakdown = await page.textContent('#calc-breakdown');
-    expect(breakdown).toContain('Mon');
-    expect(breakdown).toContain('Wed');
-    expect(breakdown).toContain('Fri');
-
-    // Untoggle Wed using Dates & Notes (cycle full -> half -> off)
-    await page.locator('#wage-days .wage-day-tile[data-day="Wed"]').click();
-    await page.waitForTimeout(50);
-    await page.locator('#wage-days .wage-day-tile[data-day="Wed"]').click();
-    await page.waitForTimeout(100);
-
-    const totalAfterUntoggle = await page.textContent('#calc-total');
-    expect(totalAfterUntoggle).toBe('$333.33');
-
-    const breakdownAfter = await page.textContent('#calc-breakdown');
-    expect(breakdownAfter).toContain('Mon');
-    expect(breakdownAfter).toContain('Fri');
-    expect(breakdownAfter).not.toContain('Wed:');
-    expect(breakdownAfter).not.toContain('Wed');
-
-    expect(page._jsErrors).toEqual([]);
-  });
-
-  test('Selected days synchronize directly to one wage line', async ({ page }) => {
-    await page.fill('#week_start', '2026-08-24');
-    await page.waitForTimeout(100);
-
-    // Ensure all days cleared first
-    await page.locator('#clear-week').click();
-    await page.waitForTimeout(100);
-
-    // Select Mon, Wed, Fri
-    await setDayState(page, 'Mon', 'full');
-    await setDayState(page, 'Wed', 'full');
-    await setDayState(page, 'Fri', 'full');
-
-    // A wage line appears without a separate add action.
-    const lineCount = await page.$$eval('.line-row:not(.line-head):not(.wage-details)', rows => rows.length);
-    expect(lineCount).toBe(1);
-
-    // Check the last added wage line
+    // A wage line appears without a separate add action; only one wage row exists.
+    await expect(page.locator('[data-line-item-type="wages"]')).toHaveCount(1);
     const wageRow = page.locator('[data-line-item-type="wages"]').first();
-    await expect(wageRow).toBeVisible({ timeout: 10000 });
-    await expect(wageRow.locator('input[name="item_description"]')).toHaveValue('Wages/Retainer - Week of 24/08/2026 - 29/08/2026');
+    await expect(wageRow.locator('input[name="item_description"]')).toHaveValue('Wages/Retainer - 24/08/2026 - 29/08/2026');
+    await expect(wageRow.locator('input[name="item_qty"]')).toHaveValue('1');
+    await expect(wageRow.locator('input[name="item_rate"]')).toHaveValue('540');
 
-    const quantity = await wageRow.locator('input[name="item_qty"]').inputValue();
-    expect(quantity).toBe('1');
-
-    const rate = await wageRow.locator('input[name="item_rate"]').inputValue();
-    expect(rate).toBe('500');
-
+    // Other items are kept when the wage line changes.
     await page.locator('#add-line').click();
-    const itemRows = page.locator('.line-row:not(.line-head):not(.wage-details)');
-    await itemRows.nth(1).locator('input[name="item_description"]').fill('Parking');
-    await itemRows.nth(1).locator('input[name="item_qty"]').fill('1');
-    await itemRows.nth(1).locator('input[name="item_rate"]').fill('25');
+    const manualRow = page.locator('.line-row:not(.line-head):not(.wage-details):not([data-line-item-type="wages"])').last();
+    await manualRow.locator('input[name="item_description"]').fill('Parking');
+    await manualRow.locator('input[name="item_qty"]').fill('1');
+    await manualRow.locator('input[name="item_rate"]').fill('25');
+    await expect(wageRow.locator('.line-amount')).toHaveText('$540.00');
 
-    const amount = await wageRow.locator('.line-amount').textContent();
-    expect(amount).toBe('$500.00');
-
-    await page.fill('#week_start', '2026-08-31');
-    await expect(wageRow.locator('input[name="item_description"]')).toHaveValue('Wages/Retainer - Week of 31/08/2026 - 05/09/2026');
-    await expect(wageRow.locator('input[name="item_rate"]')).toHaveValue('500');
+    // Moving the period re-dates the wage line. Days are keyed by date, so the new
+    // Dates retain their prior state; newly added dates remain off.
+    await setPeriod(page, '2026-08-31', '2026-09-05');
+    await expect(wageRow.locator('input[name="item_description"]')).toHaveValue('Wages/Retainer - 31/08/2026 - 05/09/2026');
+    await expect(wageRow.locator('input[name="item_rate"]')).toHaveValue('1000');
     await expect(wageRow.locator('..').locator('.wage-details')).toContainText('Mon - 31/08/2026');
 
+    // Clear all removes the wage line and keeps the manual item.
     await page.locator('#clear-week').click();
     await expect(page.locator('[data-line-item-type="wages"]')).toHaveCount(0);
-    await expect(page.locator('.line-row:not(.line-head):not(.wage-details)')).toHaveCount(1);
-    await expect(itemRows.first().locator('input[name="item_description"]')).toHaveValue('Parking');
-    expect(page._jsErrors).toEqual([]);
+    await expect.poll(() => page.locator('input[name="item_description"]').evaluateAll(els => els.map(e => e.value))).toContain('Parking');
+    expect(page._jsErrors.filter(message => message.startsWith('PAGE ERROR:'))).toEqual([]);
   });
 
-  test('Changing week start does not clear selected days', async ({ page }) => {
-    await page.fill('#week_start', '2026-08-24');
-    await page.waitForTimeout(100);
+  test('Changing the period keeps the states of days still in range', async ({ page }) => {
+    await setDayState(page, WED, 'off');
+    await expect(dayRow(page, WED).locator('.day-btn-active')).toHaveAttribute('data-state', 'off');
 
-    // Select Monday and Wednesday
-    await setDayState(page, 'Mon', 'full');
-    await setDayState(page, 'Wed', 'full');
-    await page.waitForTimeout(100);
+    // Shorten the period so it ends on Thursday; Wednesday stays off.
+    await setPeriod(page, MON, THU);
+    await expect(page.locator('#calc-days-standard .weekday')).toHaveCount(4);
+    expect(await getDayState(page, WED)).toBe('off');
+    expect(await getDayState(page, THU)).toBe('full');
+    await expectTotal(page, '$540.00');
 
-    // Change week start to the following Monday
-    await page.fill('#week_start', '2026-08-31');
-    await page.waitForTimeout(100);
-
-    // Verify Monday and Wednesday are still selected
-    expect(await getDayState(page, 'Mon')).toBe('full');
-    expect(await getDayState(page, 'Wed')).toBe('full');
-
-    // Verify the dates updated correctly
-    const monDate = await page.inputValue('[name="date_Mon"]');
-    const tueDate = await page.inputValue('[name="date_Tue"]');
-    const wedDate = await page.inputValue('[name="date_Wed"]');
-    const thuDate = await page.inputValue('[name="date_Thu"]');
-    const friDate = await page.inputValue('[name="date_Fri"]');
-    expect(monDate).toBe('2026-08-31');
-    expect(tueDate).toBe('2026-09-01');
-    expect(wedDate).toBe('2026-09-02');
-    expect(thuDate).toBe('2026-09-03');
-    expect(friDate).toBe('2026-09-04');
-
-    expect(page._jsErrors).toEqual([]);
+    expect(page._jsErrors.filter(message => message.startsWith('PAGE ERROR:'))).toEqual([]);
   });
 });

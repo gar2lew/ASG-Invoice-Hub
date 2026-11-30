@@ -67,22 +67,10 @@ function formatWeekRange(startDate, endDate) {
   return fmtDate(startDate) + ' - ' + fmtDate(endDate);
 }
 
-function fmtWeekRange(weekStarting) {
-  if (!weekStarting) return '';
-
-  const startDate = parseLocalDate(weekStarting);
-  if (!startDate) return '';
-
-  const day = startDate.getDay();
-  const diff = (day + 6) % 7;
-  const monday = new Date(startDate);
-  monday.setDate(startDate.getDate() - diff);
-  monday.setHours(0, 0, 0, 0);
-
-  const saturday = new Date(monday);
-  saturday.setDate(monday.getDate() + 5);
-
-  return formatWeekRange(monday, saturday);
+// Display text for the selected work period, e.g. "DD/MM/YYYY - DD/MM/YYYY"
+function fmtPeriod() {
+  if (getPeriodError()) return '';
+  return formatWeekRange(parseLocalDate(weekState.periodFrom), parseLocalDate(weekState.periodTo));
 }
 
 function fmtDate(d) {
@@ -100,39 +88,65 @@ function formatDateForInput(d) {
   return year + '-' + month + '-' + day;
 }
 
-// Calculate Saturday date from week start
-function getSaturdayDate(weekStart) {
-  var startDate = parseLocalDate(weekStart);
-  if (!startDate) return null;
-  var day = startDate.getDay();
-  var diff = (day + 6) % 7;
-  var monday = new Date(startDate);
-  monday.setDate(startDate.getDate() - diff);
-  monday.setHours(0, 0, 0, 0);
-  var saturday = new Date(monday);
-  saturday.setDate(monday.getDate() + 5);
-  return saturday;
+function parseDisplayDate(value) {
+  var match = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(value.trim());
+  if (!match) return null;
+  var day = Number(match[1]);
+  var month = Number(match[2]);
+  var year = Number(match[3]);
+  var date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  return date;
 }
+
+function syncDateDisplay(calendar, display) {
+  var date = calendar.value ? parseLocalDate(calendar.value) : null;
+  display.value = date ? fmtDate(date) : '';
+  display.setCustomValidity('');
+}
+
+// Keeps a native date picker and its DD/MM/YYYY text field in step.
+function bindDateField(calendar, display, onChange) {
+  calendar.addEventListener('change', function () {
+    syncDateDisplay(calendar, display);
+    onChange();
+  });
+  display.addEventListener('input', function () {
+    display.setCustomValidity('');
+  });
+  display.addEventListener('change', function () {
+    var date = parseDisplayDate(display.value);
+    if (!date) {
+      display.setCustomValidity('Enter a valid date in DD/MM/YYYY format.');
+      display.reportValidity();
+      return;
+    }
+    display.setCustomValidity('');
+    calendar.value = formatDateForInput(date);
+    syncDateDisplay(calendar, display);
+    onChange();
+  });
+}
+
+function addDaysIso(iso, days) {
+  var d = parseLocalDate(iso);
+  if (!d) return '';
+  d.setDate(d.getDate() + days);
+  return formatDateForInput(d);
+}
+
+function mondayOnOrBefore(iso) {
+  var d = parseLocalDate(iso);
+  if (!d) return '';
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+  return formatDateForInput(d);
+}
+
+// Calculate Saturday date from week start
 
 // Get date for a specific day offset from Monday
-function getDayDate(weekStart, dayOffset) {
-  var startDate = parseLocalDate(weekStart);
-  if (!startDate) return null;
-  var day = startDate.getDay();
-  var diff = (day + 6) % 7;
-  var monday = new Date(startDate);
-  monday.setDate(startDate.getDate() - diff);
-  monday.setHours(0, 0, 0, 0);
-  var targetDay = new Date(monday);
-  targetDay.setDate(monday.getDate() + dayOffset);
-  return targetDay;
-}
 
 // Get date label in the app's standard DD/MM/YYYY format.
-function getShortDate(d) {
-  if (!d) return '-';
-  return fmtDate(d);
-}
 
 var initialInvoiceNumber = '';
 
@@ -244,134 +258,169 @@ function setTemplate(name) {
 }
 
 var WAGE_RATES = {
-  daily: 1000 / 6,
+  weekday: 180,
+  saturdayHalf: 100,
 };
 
-var ALL_DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+var MAX_PERIOD_DAYS = 31;
 
+// Wage state is keyed by ISO date (YYYY-MM-DD): 'full', 'half' or 'off'.
 var weekState = {
   company: 'asg',
-  perDayRate: WAGE_RATES.daily,
+  perDayRate: WAGE_RATES.weekday,
   dayStates: {},
-  weekStarting: '',
+  periodFrom: '',
+  periodTo: '',
   notes: '',
 };
+var hasInitializedDefaultWeek = false;
+
+function getPeriodError() {
+  if (!weekState.periodFrom || !weekState.periodTo) return 'Choose the first and last day of the work period.';
+  var from = parseLocalDate(weekState.periodFrom);
+  var to = parseLocalDate(weekState.periodTo);
+  if (!from || !to) return 'Enter a valid work period.';
+  if (to < from) return 'The last day must be on or after the first day.';
+  var days = Math.round((to - from) / 86400000) + 1;
+  if (days > MAX_PERIOD_DAYS) return 'A work period can be up to ' + MAX_PERIOD_DAYS + ' days.';
+  return '';
+}
+
+// Days in the selected period, oldest first. Empty when the period is invalid.
+function getPeriodDays() {
+  if (getPeriodError()) return [];
+  var to = parseLocalDate(weekState.periodTo);
+  var days = [];
+  for (var d = parseLocalDate(weekState.periodFrom); d <= to; d.setDate(d.getDate() + 1)) {
+    days.push({ iso: formatDateForInput(d), date: new Date(d), name: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][d.getDay()] });
+  }
+  return days;
+}
+
+// A selected full week is Mon-Fri full days plus a Saturday half day.
+function defaultDayState(dayName) {
+  if (dayName === 'Sat') return 'half';
+  return dayName === 'Sun' ? 'off' : 'full';
+}
+
+function dayStateFor(day) {
+  if (!(day.iso in weekState.dayStates)) weekState.dayStates[day.iso] = defaultDayState(day.name);
+  return weekState.dayStates[day.iso];
+}
 
 var companyConfigs = {
   asg: {
-    perDayRate: WAGE_RATES.daily,
+    perDayRate: WAGE_RATES.weekday,
   },
   sjs: {
-    perDayRate: WAGE_RATES.daily,
+    perDayRate: WAGE_RATES.weekday,
   },
 };
 
-function initializeWeekState() {
-  ALL_DAYS.forEach(function (d) { weekState.dayStates[d] = 'off'; });
-  var weekStart = document.getElementById('week_start');
-  if (weekStart && weekStart.value) {
-    weekState.weekStarting = weekStart.value;
-    updateDateTiles();
-    updateWeekRange();
-  }
+// Reads the period inputs into state. Does not render or sync the wage line.
+function readPeriodInputs() {
+  var fromCal = document.getElementById('period_from');
+  var toCal = document.getElementById('period_to');
+  weekState.periodFrom = fromCal ? fromCal.value : '';
+  weekState.periodTo = toCal ? toCal.value : '';
 }
 
-function updateWeekRange() {
-  if (weekRangeEl) {
-    weekRangeEl.textContent = fmtWeekRange(weekState.weekStarting);
+function initializeWeekState() {
+  var fromCal = document.getElementById('period_from');
+  var toCal = document.getElementById('period_to');
+  if (fromCal && fromCal.value) {
+    fromCal.value = mondayOnOrBefore(fromCal.value);
+    if (toCal && !toCal.value) toCal.value = addDaysIso(fromCal.value, 5);
   }
-  updateDateTiles();
+  if (fromCal) syncDateDisplay(fromCal, document.getElementById('period_from_display'));
+  if (toCal) syncDateDisplay(toCal, document.getElementById('period_to_display'));
+  readPeriodInputs();
+  if (!isEditing) weekState.dayStates = {};
+}
+
+function onPeriodChange() {
+  var error = getPeriodError();
+  var errorEl = document.getElementById('period-error');
+  if (errorEl) {
+    errorEl.textContent = error;
+    errorEl.hidden = !error;
+  }
+  if (weekRangeEl) weekRangeEl.textContent = fmtPeriod();
+  if (!isEditing && !hasInitializedDefaultWeek) {
+    var periodDays = getPeriodDays();
+    if (periodDays.length === 6 && periodDays[0].name === 'Mon' && periodDays[5].name === 'Sat') {
+      periodDays.forEach(function (day) { weekState.dayStates[day.iso] = defaultDayState(day.name); });
+    }
+    hasInitializedDefaultWeek = true;
+  }
+  renderDayList();
   updatePreview();
   syncWageLine();
 }
 
-function updateDateTiles() {
-  var weekStart = weekState.weekStarting;
-  if (!weekStart) return;
+function readPeriodAndRefresh() {
+  readPeriodInputs();
+  onPeriodChange();
+}
 
-  for (var i = 0; i < 5; i++) {
-    var d = getDayDate(weekStart, i);
-    var dayName = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'][i];
-    var dateEl = document.getElementById('date-' + dayName);
-    if (dateEl) dateEl.textContent = getShortDate(d);
-    var dateInput = document.querySelector('input[name="date_' + dayName + '"]');
-    if (dateInput) dateInput.value = formatDateForInput(d);
-  }
-  var sat = getSaturdayDate(weekStart);
-  var satEl = document.getElementById('date-Sat');
-  if (satEl) satEl.textContent = getShortDate(sat);
-  var satInput = document.querySelector('input[name="date_Sat"]');
-  if (satInput) satInput.value = formatDateForInput(sat);
-
-  var tiles = document.querySelectorAll('#wage-days .wage-day-tile[data-day]');
-  tiles.forEach(function (tile) {
-    var day = tile.dataset.day;
-    var dayIndex = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].indexOf(day);
-    if (dayIndex === -1 && day === 'Sat') dayIndex = 5;
-    var d = dayIndex < 5 ? getDayDate(weekStart, dayIndex) : getSaturdayDate(weekStart);
-    var dateDisplay = tile.querySelector('.wage-date-display');
-    if (dateDisplay) dateDisplay.textContent = getShortDate(d);
+function renderDayList() {
+  var list = document.getElementById('calc-days-standard');
+  if (!list) return;
+  list.innerHTML = '';
+  getPeriodDays().forEach(function (day) {
+    var row = document.createElement('div');
+    row.className = 'weekday';
+    row.setAttribute('data-date', day.iso);
+    row.setAttribute('data-default-state', defaultDayState(day.name));
+    row.innerHTML = '<span class="weekday-name">' + day.name + '</span>' +
+      '<span class="weekday-date">' + fmtDate(day.date) + '</span>' +
+    '<div class="weekday-controls ' + (day.name === 'Sat' ? 'saturday-day' : '') + '">' +
+      '<button type="button" class="day-btn" data-state="off" aria-label="Remove ' + day.name + (day.name === 'Sat' ? ' half day' : ' from invoice') + '">Off</button>' +
+      '<button type="button" class="day-btn" data-state="' + defaultDayState(day.name) + '" aria-label="Include ' + day.name + ' on invoice">' + (day.name === 'Sat' ? 'Half day' : 'Worked') + '</button>' +
+      '</div>';
+    list.appendChild(row);
+    paintDayRow(row, dayStateFor(day));
   });
 }
 
-function setDayState(day, state) {
-  weekState.dayStates[day] = state;
-  updateDayUI(day);
+function setAllDays(stateFor) {
+  getPeriodDays().forEach(function (day) {
+    weekState.dayStates[day.iso] = stateFor(day);
+  });
+  hasInitializedDefaultWeek = true;
+  renderDayList();
+  syncWageLine();
+  updatePreview();
+}
+
+
+function setDayState(iso, state) {
+  weekState.dayStates[iso] = state;
+  var row = document.querySelector('#calc-days-standard .weekday[data-date="' + iso + '"]');
+  if (row) paintDayRow(row, state);
   syncWageLine();
 }
 
-function updateDayUI(day) {
-  var state = weekState.dayStates[day];
-  var isSat = day === 'Sat';
-
-  var weekdayEl = document.querySelector('.weekday[data-day="' + day + '"]');
-  if (weekdayEl) {
-    var btns = weekdayEl.querySelectorAll('.day-btn');
-    btns.forEach(function (btn) {
-      btn.classList.toggle('day-btn-active', btn.dataset.state === state);
-    });
-  }
-
-  var satControls = document.querySelector('.saturday-controls');
-  if (isSat && satControls) {
-    var satBtns = satControls.querySelectorAll('.day-btn');
-    satBtns.forEach(function (btn) {
-      btn.classList.toggle('day-btn-active', btn.dataset.state === state);
-    });
-  }
-
-  var tile = document.querySelector('#wage-days .wage-day-tile[data-day="' + day + '"]');
-  if (tile) {
-    tile.classList.toggle('wage-day-active', state !== 'off');
-    tile.classList.toggle('wage-day-half', state === 'half');
-    tile.classList.toggle('wage-day-full', state === 'full');
-  }
+function paintDayRow(row, state) {
+  row.querySelectorAll('.day-btn').forEach(function (btn) {
+    btn.classList.toggle('day-btn-active', btn.dataset.state === state);
+  });
 }
 
 function updateWeekTotal() {
   var total = 0;
   var breakdown = [];
 
-  for (var i = 0; i < 5; i++) {
-    var dayName = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'][i];
-    var state = weekState.dayStates[dayName];
+  getPeriodDays().forEach(function (day) {
+    var state = dayStateFor(day);
     if (state === 'full') {
-      total += WAGE_RATES.daily;
-      breakdown.push(dayName);
+      total += WAGE_RATES.weekday;
+      breakdown.push(day.name);
     } else if (state === 'half') {
-      total += WAGE_RATES.daily / 2;
-      breakdown.push(dayName + ' Half');
+      total += WAGE_RATES.saturdayHalf;
+      breakdown.push(day.name + ' Half');
     }
-  }
-
-  var satState = weekState.dayStates['Sat'];
-  if (satState === 'full') {
-    total += WAGE_RATES.daily;
-    breakdown.push('Sat');
-  } else if (satState === 'half') {
-    total += WAGE_RATES.daily / 2;
-    breakdown.push('Sat Half');
-  }
+  });
 
   total = Math.round((total + Number.EPSILON) * 100) / 100;
 
@@ -402,30 +451,18 @@ function syncWageLine() {
     return;
   }
 
-  var weekStart = weekState.weekStarting;
-  var weekRange = fmtWeekRange(weekStart);
-
   var details = [];
-  for (var i = 0; i < 5; i++) {
-    var dayName = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'][i];
-    var state = weekState.dayStates[dayName];
-    if (state === 'off') continue;
-    var d = getDayDate(weekStart, i);
-    var dateStr = fmtDate(d);
-    var amount = state === 'full' ? WAGE_RATES.daily : WAGE_RATES.daily / 2;
-    var label = state === 'full' ? 'Full day' : 'Half day';
-    details.push(dayName + ' - ' + dateStr + ' - ' + label + ' - ' + fmt(amount));
-  }
-  var satState = weekState.dayStates['Sat'];
-  if (satState === 'full' || satState === 'half') {
-    var sat = getSaturdayDate(weekStart);
-    var satAmount = satState === 'full' ? WAGE_RATES.daily : WAGE_RATES.daily / 2;
-    var satLabel = satState === 'full' ? 'Full day' : 'Half day';
-    details.push('Sat - ' + fmtDate(sat) + ' - ' + satLabel + ' - ' + fmt(satAmount));
-  }
+  getPeriodDays().forEach(function (day) {
+    var state = dayStateFor(day);
+    if (state === 'off') return;
+    var amount = state === 'half' ? WAGE_RATES.saturdayHalf : WAGE_RATES.weekday;
+      var label = state === 'full' ? 'Full day' : 'Half day';
+    details.push(day.name + ' - ' + fmtDate(day.date) + ' - ' + label + ' - ' + fmt(amount));
+  });
+  var description = 'Wages/Retainer - ' + fmtPeriod();
 
   if (existingWageRow) {
-    existingWageRow.querySelector('input[name="item_description"]').value = 'Wages/Retainer - Week of ' + weekRange;
+    existingWageRow.querySelector('input[name="item_description"]').value = description;
     existingWageRow.querySelector('input[name="item_qty"]').value = 1;
     existingWageRow.querySelector('input[name="item_rate"]').value = total;
     var detailsRow = existingWageRow.nextElementSibling;
@@ -446,7 +483,7 @@ function syncWageLine() {
     }
   } else {
     addLine({
-      description: 'Wages/Retainer - Week of ' + weekRange,
+      description: description,
       quantity: 1,
       rate: total,
       amount: total,
@@ -510,7 +547,7 @@ function updatePreview() {
   var ca = document.getElementById('customer_address');
   if (pvClientAddress) pvClientAddress.textContent = ca ? ca.value : '';
 
-  if (pvWeekRange) pvWeekRange.textContent = fmtWeekRange(weekState.weekStarting);
+  if (pvWeekRange) pvWeekRange.textContent = fmtPeriod();
 
   var rows = itemRows();
   if (pvItems) {
@@ -699,48 +736,33 @@ if (form) {
     });
   });
 
-  // Weekday buttons
-  var weekdayBtns = document.querySelectorAll('.weekday-controls .day-btn');
-  weekdayBtns.forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var weekday = btn.closest('.weekday');
-      var day = weekday.dataset.day;
-      setDayState(day, btn.dataset.state);
-    });
+  // Day list: each eligible day is included at its standard amount or removed.
+  var daysList = document.getElementById('calc-days-standard');
+  if (daysList) daysList.addEventListener('click', function (e) {
+    var btn = e.target.closest('.day-btn');
+    if (!btn || !daysList.contains(btn)) return;
+    var row = btn.closest('.weekday');
+    var selected = row.querySelector('.day-btn-active');
+    var nextState = selected && selected.dataset.state !== 'off' ? 'off' : row.dataset.defaultState;
+    setDayState(row.getAttribute('data-date'), nextState);
   });
 
-  // Saturday buttons
-  var satBtns = document.querySelectorAll('.saturday-controls .day-btn');
-  satBtns.forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      setDayState('Sat', btn.dataset.state);
-    });
-  });
-
-  // Quick actions
-  var selectMonFri = document.getElementById('select-mon-fri');
-  var selectMonSat = document.getElementById('select-mon-sat');
+  var selectFullWeek = document.getElementById('select-full-week');
   var clearWeek = document.getElementById('clear-week');
-
-  if (selectMonFri) selectMonFri.addEventListener('click', function () {
-    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].forEach(function (d) { setDayState(d, 'full'); });
-    setDayState('Sat', 'off');
-  });
-  if (selectMonSat) selectMonSat.addEventListener('click', function () {
-    ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'].forEach(function (d) { setDayState(d, 'full'); });
-    setDayState('Sat', 'half');
+  if (selectFullWeek) selectFullWeek.addEventListener('click', function () {
+    setAllDays(function (day) { return defaultDayState(day.name); });
   });
   if (clearWeek) clearWeek.addEventListener('click', function () {
-    ALL_DAYS.forEach(function (d) { setDayState(d, 'off'); });
+    setAllDays(function () { return 'off'; });
   });
 
-  // Week start
-  var weekStart = document.getElementById('week_start');
-  if (weekStart) weekStart.addEventListener('change', function () {
-    weekState.weekStarting = weekStart.value;
-    updateWeekRange();
-    syncWageLine();
-  });
+  // Work period
+  var periodFrom = document.getElementById('period_from');
+  var periodTo = document.getElementById('period_to');
+  if (periodFrom && periodTo) {
+    bindDateField(periodFrom, document.getElementById('period_from_display'), readPeriodAndRefresh);
+    bindDateField(periodTo, document.getElementById('period_to_display'), readPeriodAndRefresh);
+  }
 
   // Add line
   var addLineBtn = document.getElementById('add-line');
@@ -795,8 +817,9 @@ if (form) form.addEventListener('submit', function (e) {
 var initialInvoiceNumber = (getInvoiceNumberInput() || {}).value || '';
 
 // Handle existing items when editing an invoice
+initializeWeekState();
+
 if (typeof window.existingItems !== 'undefined' && Array.isArray(window.existingItems) && window.existingItems.length > 0) {
-  initializeWeekState();
   window.existingItems.forEach(function (item) {
     addLine({
       description: item.description,
@@ -807,43 +830,41 @@ if (typeof window.existingItems !== 'undefined' && Array.isArray(window.existing
     });
   });
 
-  // Attempt to restore day states from existing wage details
+  // Rebuild the work period and worked days from the saved wage details.
+  // Days inside the period that are not listed were not worked.
   var firstWageItem = window.existingItems.find(function (it) {
     return it.description && it.description.startsWith('Wages');
   });
-  if (firstWageItem && firstWageItem.details && firstWageItem.details.length > 0) {
-    var restoredStates = {};
-    ALL_DAYS.forEach(function (d) { restoredStates[d] = 'off'; });
-
+  var savedDays = [];
+  if (firstWageItem && firstWageItem.details) {
     firstWageItem.details.forEach(function (detailText) {
-      var dayMatch = detailText.match(/^(Mon|Tue|Wed|Thu|Fri|Sat)\s*[—–-]\s*\d+/);
-      if (!dayMatch) return;
-      var d = dayMatch[1];
-      var state = 'full';
-      if (detailText.indexOf('Half day') !== -1) {
-        state = 'half';
-      } else if (detailText.indexOf('Full day') !== -1) {
-        state = 'full';
-      } else if (d === 'Sat') {
-        state = 'half';
-      } else {
-        state = 'full';
-      }
-      restoredStates[d] = state;
+      var match = /^(Sun|Mon|Tue|Wed|Thu|Fri|Sat)\s*[—–-]\s*(\d{2}\/\d{2}\/\d{4})\s*[—–-]\s*(Full day|Half day)/.exec(detailText);
+      if (!match) return;
+      var date = parseDisplayDate(match[2]);
+      if (!date) return;
+      savedDays.push({ iso: formatDateForInput(date), state: match[3] === 'Half day' ? 'half' : 'full' });
     });
-
-    weekState.dayStates = restoredStates;
-
-    ALL_DAYS.forEach(function (day) {
-      updateDayUI(day);
-    });
-
-    updateWeekTotal();
-    updatePreview();
-    syncWageLine();
   }
+  if (savedDays.length) {
+    savedDays.sort(function (a, b) { return a.iso < b.iso ? -1 : a.iso > b.iso ? 1 : 0; });
+    var periodFromCal = document.getElementById('period_from');
+    var periodToCal = document.getElementById('period_to');
+    periodFromCal.value = savedDays[0].iso;
+    periodToCal.value = savedDays[savedDays.length - 1].iso;
+    syncDateDisplay(periodFromCal, document.getElementById('period_from_display'));
+    syncDateDisplay(periodToCal, document.getElementById('period_to_display'));
+    readPeriodInputs();
+
+    weekState.dayStates = {};
+    savedDays.forEach(function (d) { weekState.dayStates[d.iso] = d.state; });
+    getPeriodDays().forEach(function (day) {
+      if (!(day.iso in weekState.dayStates)) weekState.dayStates[day.iso] = 'off';
+    });
+  }
+  onPeriodChange();
 } else {
   addLine();
+  onPeriodChange();
 }
 
 if (!isEditing && templateInput) setTemplate(templateInput.value || 'asg');

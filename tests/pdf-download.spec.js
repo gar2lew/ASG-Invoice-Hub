@@ -1,4 +1,5 @@
 const { test, expect } = require('@playwright/test');
+const { setPeriod, setDayState } = require('./helpers/invoice-period');
 
 test.describe('PDF Download - Saved Invoice Flow', () => {
 test.beforeEach(async ({ page }) => {
@@ -35,30 +36,25 @@ test.beforeEach(async ({ page }) => {
 
     await page.goto('/invoices/new');
     await page.waitForSelector('form#invoice-form', { state: 'attached', timeout: 10000 });
-    await page.waitForSelector('.weekdays .day-btn[data-state="off"]', { state: 'visible', timeout: 10000 });
+    await page.waitForSelector('#calc-days-standard .day-btn', { state: 'visible', timeout: 10000 });
 
-    // Clear all days first by clicking "Off" for each day
-    const allDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    for (const day of allDays) {
-      const sel = day === 'Sat'
-        ? '.saturday-controls .day-btn[data-state="off"]'
-        : `.weekday[data-day="${day}"] .day-btn[data-state="off"]`;
-      const offBtn = page.locator(sel);
-      await offBtn.click();
+    // Six-day period starting on weekStart (a Monday): Mon to Sat.
+    const weekDays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const isoFor = (offset) => {
+      const d = new Date(weekStart + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() + offset);
+      return d.toISOString().slice(0, 10);
+    };
+    await setPeriod(page, weekStart, isoFor(5));
+
+    // Clear all days, then mark the requested days (weekdays = full, Saturday = half).
+    for (const [offset] of weekDays.entries()) {
+      await setDayState(page, isoFor(offset), 'off');
     }
-
-    await page.fill('#week_start', weekStart);
-    await page.waitForTimeout(100);
-
-    // Select specified days (weekdays = full, Saturday = half)
     for (const day of days) {
-      const state = day === 'Sat' ? 'half' : 'full';
-      const selector = day === 'Sat'
-        ? `.saturday-controls .day-btn[data-state="${state}"]`
-        : `.weekday[data-day="${day}"] .day-btn[data-state="${state}"]`;
-      await page.locator(selector).click();
+      const offset = weekDays.indexOf(day);
+      await setDayState(page, isoFor(offset), day === 'Sat' ? 'half' : 'full');
     }
-    await page.waitForTimeout(100);
 
     if (template) {
       await page.locator(`.company-option[data-template="${template}"]`).click();
@@ -108,8 +104,8 @@ test.beforeEach(async ({ page }) => {
     expect(text).toContain('Mon - 24/08/2026');
     expect(text).toContain('Wed - 26/08/2026');
     expect(text).toContain('Sat - 29/08/2026');
-    expect(text).toContain('166.67');
-    expect(text).toContain('83.33');
+    expect(text).toContain('180.00');
+    expect(text).toContain('100.00');
   });
 
   test('Download saved PDF twice - invoice remains available', async ({ page }) => {
@@ -161,15 +157,14 @@ test.beforeEach(async ({ page }) => {
 
     await page.locator('.company-option[data-template="asg"]').click();
     await page.waitForTimeout(100);
-    if (!(await page.locator('.invoice-more-options').evaluate((el) => el.open))) await page.locator('.invoice-more-options summary').click();
 
     await expect(page.locator('#customer_name')).toHaveValue('AMPLIFY SOLUTIONS GROUP PTY LTD');
     await expect(page.locator('#customer_email')).toHaveValue('Natalie@sjssolutionscorp.com.au');
     await expect(page.locator('#customer_address')).toHaveValue('4/58 Kishorn Road, Mount Pleasant WA 6153');
 
-    await page.waitForSelector('.weekdays .day-btn[data-state="off"]', { state: 'visible' });
-    await page.fill('#week_start', '2026-08-24');
-    await page.locator('.weekday[data-day="Mon"] .day-btn[data-state="full"]').click();
+    await page.waitForSelector('#calc-days-standard .day-btn', { state: 'visible' });
+    await setPeriod(page, '2026-08-24', '2026-08-29');
+    await setDayState(page, '2026-08-24', 'full');
     await page.fill('#customer_name', 'ASG Test Customer');
     await page.waitForTimeout(500);
 
@@ -190,7 +185,6 @@ test.beforeEach(async ({ page }) => {
 
     await page.locator('.company-option[data-template="sjs"]').click();
     await page.waitForTimeout(100);
-    if (!(await page.locator('.invoice-more-options').evaluate((el) => el.open))) await page.locator('.invoice-more-options summary').click();
 
     await expect(page.locator('#customer_name')).toHaveValue('SJS WEALTH SOLUTIONS PTY LTD');
     await expect(page.locator('#customer_email')).toHaveValue('Natalie@sjssolutionscorp.com.au');
@@ -198,9 +192,9 @@ test.beforeEach(async ({ page }) => {
 
     await expect(page.locator('#customer_name')).not.toHaveValue('AMPLIFY SOLUTIONS GROUP PTY LTD');
 
-    await page.waitForSelector('.weekdays .day-btn[data-state="off"]', { state: 'visible' });
-    await page.fill('#week_start', '2026-08-24');
-    await page.locator('.weekday[data-day="Mon"] .day-btn[data-state="full"]').click();
+    await page.waitForSelector('#calc-days-standard .day-btn', { state: 'visible' });
+    await setPeriod(page, '2026-08-24', '2026-08-29');
+    await setDayState(page, '2026-08-24', 'full');
     await page.fill('#customer_name', 'SJS Test Customer');
     await page.waitForTimeout(500);
 
@@ -224,7 +218,6 @@ test.beforeEach(async ({ page }) => {
 
     await page.locator('.company-option[data-template="asg"]').click();
     await page.waitForTimeout(100);
-    if (!(await page.locator('.invoice-more-options').evaluate((el) => el.open))) await page.locator('.invoice-more-options summary').click();
     await expect(page.locator('#customer_name')).toHaveValue('AMPLIFY SOLUTIONS GROUP PTY LTD');
     await expect(page.locator('#customer_email')).toHaveValue('Natalie@sjssolutionscorp.com.au');
     await expect(page.locator('#customer_address')).toHaveValue('4/58 Kishorn Road, Mount Pleasant WA 6153');
@@ -232,7 +225,6 @@ test.beforeEach(async ({ page }) => {
 
     await page.locator('.company-option[data-template="sjs"]').click();
     await page.waitForTimeout(100);
-    if (!(await page.locator('.invoice-more-options').evaluate((el) => el.open))) await page.locator('.invoice-more-options summary').click();
     await expect(page.locator('#customer_name')).toHaveValue('SJS WEALTH SOLUTIONS PTY LTD');
     await expect(page.locator('#customer_email')).toHaveValue('Natalie@sjssolutionscorp.com.au');
     await expect(page.locator('#customer_address')).toHaveValue('PO Box 3330, Beeliar Drive, Success WA 6964');
@@ -241,7 +233,6 @@ test.beforeEach(async ({ page }) => {
 
     await page.locator('.company-option[data-template="asg"]').click();
     await page.waitForTimeout(100);
-    if (!(await page.locator('.invoice-more-options').evaluate((el) => el.open))) await page.locator('.invoice-more-options summary').click();
     await expect(page.locator('#customer_name')).toHaveValue('AMPLIFY SOLUTIONS GROUP PTY LTD');
     await expect(page.locator('#customer_email')).toHaveValue('Natalie@sjssolutionscorp.com.au');
     await expect(page.locator('#customer_address')).toHaveValue('4/58 Kishorn Road, Mount Pleasant WA 6153');

@@ -8,8 +8,8 @@ test.describe('Rep Login Test', () => {
     await page.goto('/invoices/new');
     // Wait for the invoice form to be visible
     await expect(page.locator('#invoice-form')).toBeVisible();
-    // Wait for the week_start input to be visible
-    const weekStartVisible = await page.locator('#week_start').isVisible();
-    expect(weekStartVisible).toBeTruthy();
+    // The work period picker is visible
+    await expect(page.locator('#period_from')).toBeVisible();
+    await expect(page.locator('#period_to')).toBeVisible();
   });
 });

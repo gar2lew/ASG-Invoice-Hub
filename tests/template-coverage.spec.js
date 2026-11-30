@@ -77,7 +77,7 @@ test.describe('SJS Template Coverage', () => {
     await loginAsAdmin(page);
     await page.goto('/invoices/new');
     // Switch to SJS template
-    await page.click('.tpl[data-template="sjs"]');
+    await page.click('.company-option[data-template="sjs"]');
     await page.fill('#customer_name', 'SJS Test Customer');
     await page.click('#add-line');
     await page.fill('[name="item_description"]', 'SJS Service');
@@ -93,7 +93,7 @@ test.describe('SJS Template Coverage', () => {
   test('SJS PDF download has correct filename', async ({ page }) => {
     await loginAsAdmin(page);
     await page.goto('/invoices/new');
-    await page.click('.tpl[data-template="sjs"]');
+    await page.click('.company-option[data-template="sjs"]');
     await page.fill('#customer_name', 'SJS PDF Test');
     await page.click('#add-line');
     await page.fill('[name="item_description"]', 'SJS Service');
@@ -112,7 +112,7 @@ test.describe('SJS Template Coverage', () => {
   test('SJS template does not contaminate ASG', async ({ page }) => {
     await loginAsAdmin(page);
     await page.goto('/invoices/new');
-    await page.click('.tpl[data-template="sjs"]');
+    await page.click('.company-option[data-template="sjs"]');
     await page.fill('#customer_name', 'SJS Customer');
     await page.click('#add-line');
     await page.fill('[name="item_description"]', 'SJS Service');
@@ -123,7 +123,7 @@ test.describe('SJS Template Coverage', () => {
 
     // Now create ASG invoice - switching to ASG template fills ASG company name
     await page.goto('/invoices/new');
-    await page.click('.tpl[data-template="asg"]');
+    await page.click('.company-option[data-template="asg"]');
     await expect(page.locator('#customer_name')).toHaveValue('AMPLIFY SOLUTIONS GROUP PTY LTD');
   });
 });
